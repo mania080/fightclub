@@ -144,20 +144,24 @@
   .editbar .presets { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--dim); }
   .hiddenbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 14px; color: var(--dim); margin: 4px 0 20px; }
   body.editing #editBtn { display: none; }
-  .zrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px; align-items: start; }
-  .zrow.solo { grid-template-columns: minmax(0, 1fr); }
-  .zone { min-width: 0; }
-  .zone.empty { display: none; }
-  body.editing .zone { min-height: 56px; border-radius: 12px; outline: 1px dashed #3f4a55; outline-offset: 6px; margin-bottom: 14px; }
-  body.editing .zone.empty { display: block; }
-  body.editing .zone.empty::before { content: "Slipp et kort her"; display: block; text-align: center; padding: 16px; color: var(--dim); font-size: 13px; }
-  body.editing .zone.over { outline-color: var(--gold); background: rgba(209,166,64,.05); }
+  /* Motstander-tabellen tilpasser seg bredden på kortet: de minst viktige kolonnene faller bort først */
+  .s-opps { container: opps / inline-size; overflow-x: auto; }
+  @container opps (max-width: 640px) { .s-opps .c-form { display: none; } .s-opps th button { padding: 8px 4px; } .s-opps td { padding: 9px 4px; } }
+  @container opps (max-width: 540px) { .s-opps .c-n { display: none; } .s-opps .pct { font-size: 16px; } }
+  @container opps (max-width: 450px) { .s-opps .c-l20 { display: none; } }
+  @container opps (max-width: 370px) { .s-opps .c-st { display: none; } .s-opps table { font-size: 14px; } }
+  .board .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; align-items: stretch; margin-bottom: 20px; }
+  .board .col { min-width: 0; display: flex; flex-direction: column; }
+  .board .col > .colfill { flex-grow: 1; margin-bottom: 0; }   /* nederste kort i hver kolonne fyller ut, så kolonnene slutter likt */
+  .board.measure .col > .colfill { flex-grow: 0; }
+  .board .card.wide, .board header.top { margin-bottom: 20px; }
   body.editing [data-sec][draggable="true"] { cursor: grab; }
   .dragging { opacity: .4; }
   .drop-ph { height: 6px; border-radius: 3px; background: var(--gold); margin: -3px 0 17px; }
+  .cardctl .sz { display: none; font-size: 13px; }
+  body.editing .cardctl .sz { display: inline-block; }
   .cardctl .mv { display: none; }
   body.editing .cardctl .mv { display: inline-block; }
-  @media (max-width: 860px) { .zrow { grid-template-columns: minmax(0, 1fr); gap: 0; } }
   .kind { flex: none; font: 600 10.5px/1 var(--body); text-transform: uppercase; letter-spacing: .1em; padding: 4px 7px; border-radius: 4px; margin-right: 10px; align-self: center; }
   .kind.game { color: #8fb3d9; background: rgba(110,160,215,.12); }
   .kind.fc { color: var(--gold); background: rgba(212,170,80,.12); }
@@ -378,28 +382,15 @@
 
   <div class="editbar" id="editBar" hidden>
     <b>Tilpass siden</b>
-    <span>Dra kortene dit du vil ha dem, eller bruk <b>↑ ↓</b>. <b>×</b> skjuler et kort og <b>▾</b> feller det sammen. Trykk på et tall eller merke for å skru det av eller på.</span>
+    <span>Dra kortene dit du vil ha dem, eller bruk <b>↑ ↓</b>. <b>⇤⇥</b> gjør et kort bredt eller smalt; smale kort fordeles i to kolonner uten tomrom. <b>×</b> skjuler et kort og <b>▾</b> feller det sammen. Trykk på et tall eller merke for å skru det av eller på.</span>
     <span class="presets">Ferdige oppsett: <button class="chip" data-preset="all">Alt</button><button class="chip" data-preset="compact">Kompakt</button><button class="chip" data-preset="fc">Bare Fight club</button><button class="chip" data-preset="game">Bare spillet</button></span>
     <button class="btn primary" type="button" id="editDone">Ferdig</button>
   </div>
-<div class="grp" data-group="game">
-  <div class="zone" data-zone="g-top">
+<div class="board" id="board">
     <section class="card game" id="gameBox" data-sec="now" hidden aria-live="polite"></section>
-  </div>
-  <div class="zrow">
-  <div class="zone" data-zone="g-l">
     <section class="card" id="profile" data-sec="profile" hidden></section>
-  </div>
-  <div class="zone" data-zone="g-r">
     <section class="card" id="ach" data-sec="ach" hidden></section>
-  </div>
-  </div>
-  <div class="zone" data-zone="g-bot">
     <section class="card" id="stats" data-sec="stats" hidden></section>
-  </div>
-</div>
-<div class="grp" data-group="fc">
-  <div class="zone" data-zone="f-top">
     <section class="card pickcard" id="pick" data-sec="pick" hidden></section>
     <header class="top" data-sec="fchead">
     <div class="rating" id="rating">–<small id="league">Henter …</small></div>
@@ -421,9 +412,6 @@
     <div class="ch"><h2>Rating over tid</h2><span id="chartOpts"></span></div>
     <div class="chart" id="chart"></div>
   </section>
-  </div>
-  <div class="zrow">
-  <div class="zone" data-zone="f-l">
     <section class="card s-goal" id="goal" data-sec="goal"></section>
     <section class="card s-week" id="week" data-sec="week"></section>
     <section class="card daybox s-today" id="todayBox" data-sec="today" hidden></section>
@@ -432,8 +420,6 @@
         <ul class="recent" id="recent"></ul>
         <button class="more" id="more" type="button" hidden></button>
       </section>
-  </div>
-  <div class="zone" data-zone="f-r">
     <section class="card s-opps" data-sec="opps">
         <div class="ch"><h2>Motstandere</h2><span class="muted">Trykk på en for å se kampene</span></div>
         <table>
@@ -480,11 +466,6 @@
         </details>
         <footer><a href="/api/export.csv">Last ned alle kamper som CSV</a></footer>
       </section>
-  </div>
-  </div>
-  <div class="zone" data-zone="f-bot">
-
-  </div>
 </div>
   <div class="hiddenbar" id="hiddenBar" hidden></div>
   <ul class="log" id="log" aria-live="polite"></ul>
@@ -507,12 +488,12 @@ let showAll = false, oppFilter = null;
 
 const COLS = [
   {key: 'name', label: 'Motstander'},
-  {key: 'fights', label: 'Kamper', cls: 'hide-s'},
-  {key: 'wins', label: 'S–T'},
+  {key: 'fights', label: 'Kamper', cls: 'c-n'},
+  {key: 'wins', label: 'S–T', cls: 'c-st'},
   {key: 'pct', label: 'Seier %'},
-  {key: 'last20', label: 'Siste 20'},
-  {key: 'per_fight', label: 'Rating/kamp', cls: 'hide-s'},
-  {key: 'form', label: 'Form', cls: 'hide-s', nosort: true},
+  {key: 'last20', label: 'Siste 20', cls: 'c-l20'},
+  {key: 'per_fight', label: 'Rating/kamp', cls: 'c-rk'},
+  {key: 'form', label: 'Form', cls: 'c-form', nosort: true},
 ];
 
 async function api(path, opts) {
@@ -609,22 +590,22 @@ function renderTable() {
   const tone = v => v >= .55 ? 'win' : v <= .45 ? 'loss' : '';
   $('opps').innerHTML = rows.map(o => `<tr class="${o.fights < 5 ? 'few' : ''}${o.name === oppFilter ? ' sel' : ''}" data-name="${esc(o.name)}" title="Vis alle kamper mot ${esc(o.name)}">
       <td class="name">${esc(o.name)}</td>
-      <td class="hide-s">${o.fights}</td>
-      <td>${o.wins}–${o.losses}</td>
+      <td class="c-n">${o.fights}</td>
+      <td class="c-st">${o.wins}–${o.losses}</td>
       <td><span class="pct ${tone(o.pct)}">${pct(o.pct)}</span></td>
-      <td><span class="pct ${tone(o.last20)}">${pct(o.last20)}</span></td>
-      <td class="hide-s ${o.per_fight > 0 ? 'win' : o.per_fight < 0 ? 'loss' : ''}">${sign1(o.per_fight)}</td>
-      <td class="hide-s"><span class="form" aria-label="Siste fem: ${o.form}">${[...o.form].map(c => `<i class="${c === 'S' ? 's' : ''}"></i>`).join('')}</span></td>
+      <td class="c-l20"><span class="pct ${tone(o.last20)}">${pct(o.last20)}</span></td>
+      <td class="c-rk ${o.per_fight > 0 ? 'win' : o.per_fight < 0 ? 'loss' : ''}">${sign1(o.per_fight)}</td>
+      <td class="c-form"><span class="form" aria-label="Siste fem: ${o.form}">${[...o.form].map(c => `<i class="${c === 'S' ? 's' : ''}"></i>`).join('')}</span></td>
     </tr>`).join('');
   const t = state.total;
   $('oppsTotal').innerHTML = `<tr>
       <td class="name">Alle (${rows.length})</td>
-      <td class="hide-s">${t.fights}</td>
-      <td>${t.wins}–${t.losses}</td>
+      <td class="c-n">${t.fights}</td>
+      <td class="c-st">${t.wins}–${t.losses}</td>
       <td><span class="pct ${tone(t.pct)}">${pct(t.pct)}</span></td>
-      <td></td>
-      <td class="hide-s ${t.per_fight > 0 ? 'win' : t.per_fight < 0 ? 'loss' : ''}">${sign1(t.per_fight)}</td>
-      <td class="hide-s"></td>
+      <td class="c-l20"></td>
+      <td class="c-rk ${t.per_fight > 0 ? 'win' : t.per_fight < 0 ? 'loss' : ''}">${sign1(t.per_fight)}</td>
+      <td class="c-form"></td>
     </tr>`;
 }
 
@@ -1013,7 +994,7 @@ function renderGoal() {
 $('goal').addEventListener('click', e => {
   const b = e.target.closest('[data-go]');
   if (b) { goalOpt[b.dataset.go] = /^\d+$/.test(b.dataset.v) ? Number(b.dataset.v) : b.dataset.v;
-    localStorage.setItem('goalOpt', JSON.stringify(goalOpt)); renderPick(); return renderGoal(); }
+    localStorage.setItem('goalOpt', JSON.stringify(goalOpt)); renderPick(); if (gameG) renderGame(gameG); return renderGoal(); }
   const li = e.target.closest('li[data-name]');
   if (li) { oppFilter = li.dataset.name; showAll = true; renderTable(); renderRecent();
     document.querySelector('.s-recent').scrollIntoView({behavior: 'smooth', block: 'start'}); }
@@ -1229,7 +1210,8 @@ function timerChips(tm, ready, confined) {
 function bestInLobby() {
   const lob = fcOpps(state?.gm?.fighter); if (!lob || !lob.length || !state) return null;
   const names = new Set(lob.map(p => p.nick));
-  return oppStats(20).filter(x => names.has(x.name) && x.n >= 3 && x.ev != null).sort((a, b) => b.ev - a.ev)[0] || null;
+  // samme grunnlag som «Anbefalt neste kamp» og «Veien til» (goalOpt.basis), og bare de som gir pluss
+  return oppStats(goalOpt.basis).filter(x => names.has(x.name) && x.n >= 3 && x.ev != null && x.ev > 0).sort((a, b) => b.ev - a.ev)[0] || null;
 }
 // Motstandere du faktisk kan utfordre nå (lobbyen fra spillet, uten de som er sperret for deg)
 const fcOpps = f => (f && f.lobby ? f.lobby.filter(p => !p.blocked) : null);
@@ -1254,7 +1236,7 @@ function fcChips(confined) {
     const on = left <= 0 && !noOpp;
     const txt = left > 0 ? mmss(left) : noOpp ? 'ingen ute' : 'Klar!';
     const best = key === 'fight' && on ? bestInLobby() : null;
-    return `<span class="gact ${on ? 'on' : 'wait'}" data-fc="${key}">${label}<b>${txt}</b>${key === 'fight' && on && opps ? `<small>${oppText(opps.length)}${best ? ` · best: ${esc(best.name)} ${sign1(best.ev)}` : ''}</small>` : ''}</span>`;
+    return `<span class="gact ${on ? 'on' : 'wait'}" data-fc="${key}">${label}<b>${txt}</b>${key === 'fight' && on && opps ? `<small>${oppText(opps.length)}${best ? ` · best: ${esc(best.name)} ${sign1(best.ev)}` : ' · ingen gir pluss'}</small>` : ''}</span>`;
   };
   const trainOver = d.trainingsLeft != null && d.trainingsLeft <= 0;
   // Noen utfordret potten din: vises i 5 min etter kampen
@@ -1358,11 +1340,10 @@ function decorateCards() {
     const k = card.dataset.sec, head = card.querySelector(':scope > .ch');
     card.classList.toggle('collapsed', collapsed.has(k));
     if (!head || head.querySelector('.cardctl')) { const b = head && head.querySelector('[data-col]'); if (b) b.textContent = collapsed.has(k) ? '▸' : '▾'; return; }
-    head.insertAdjacentHTML('beforeend', `<span class="cardctl"><button type="button" class="mv" data-mv="${k}" data-dir="-1" title="Flytt opp">↑</button><button type="button" class="mv" data-mv="${k}" data-dir="1" title="Flytt ned">↓</button><button type="button" data-col="${k}" title="Fell sammen / åpne">${collapsed.has(k) ? '▸' : '▾'}</button><button type="button" class="x" data-hide="${k}" title="Skjul kortet">×</button></span>`);
+    head.insertAdjacentHTML('beforeend', `<span class="cardctl"><button type="button" class="mv" data-mv="${k}" data-dir="-1" title="Flytt opp">↑</button><button type="button" class="mv" data-mv="${k}" data-dir="1" title="Flytt ned">↓</button><button type="button" class="sz" data-size="${k}"></button><button type="button" data-col="${k}" title="Fell sammen / åpne">${collapsed.has(k) ? '▸' : '▾'}</button><button type="button" class="x" data-hide="${k}" title="Skjul kortet">×</button></span>`);
   });
-  document.querySelectorAll('.zone > [data-sec]').forEach(el => { el.draggable = editing; });
-  zones().forEach(z => z.classList.toggle('empty', ![...z.children].some(c => c.dataset.sec && !c.classList.contains('off') && !c.hidden)));
-  document.querySelectorAll('.zrow').forEach(r => r.classList.toggle('solo', !editing && [...r.children].some(z => z.classList.contains('empty'))));
+  document.querySelectorAll('#board [data-sec]').forEach(el => { el.draggable = editing; });
+  document.querySelectorAll('.cardctl [data-size]').forEach(b => { const w = sizeOf(b.dataset.size) === 'wide'; b.textContent = w ? '⇥⇤' : '⇤⇥'; b.title = w ? 'Gjør smal (halv bredde)' : 'Gjør bred (hele bredden)'; });
   const top = document.querySelector('header.top');
   if (top && !top.querySelector('.cardctl')) top.insertAdjacentHTML('beforeend', '<span class="cardctl topctl"><button type="button" class="mv" data-mv="fchead" data-dir="-1" title="Flytt opp">↑</button><button type="button" class="mv" data-mv="fchead" data-dir="1" title="Flytt ned">↓</button><button type="button" class="x" data-hide="fchead" title="Skjul FC-rating og belte">×</button></span>');
   // hvert kort viser hvilken del av spillet det hører til (i stedet for gruppeoverskrifter)
@@ -1377,65 +1358,139 @@ function decorateCards() {
   const hb = hidden.length ? `Skjult: ${hidden.map(([k, l]) => `<button class="chip" type="button" data-show-sec="${k}">+ ${esc(l)}</button>`).join('')}` : '';
   if ($('hiddenBar').dataset.v !== hb) { $('hiddenBar').dataset.v = hb; $('hiddenBar').innerHTML = hb; }  // unngå evig løkke med MutationObserver
 }
-// ---------- Flytte kort: dra og slipp, eller ↑ ↓ (lagres som rekkefølge per sone) ----------
-const zones = () => [...document.querySelectorAll('.zone[data-zone]')];
-function saveLayout() {
-  const lay = {};
-  zones().forEach(z => { lay[z.dataset.zone] = [...z.children].filter(c => c.dataset.sec).map(c => c.dataset.sec); });
-  localStorage.setItem('gmLayout', JSON.stringify(lay));
-}
-function applyLayout() {
-  let lay; try { lay = JSON.parse(localStorage.getItem('gmLayout') || 'null'); } catch { lay = null; }
-  if (!lay) return;
-  for (const z of zones()) for (const k of lay[z.dataset.zone] || []) {
-    const el = document.querySelector(`.zone [data-sec="${k}"]`); if (el) z.appendChild(el);
+// ---------- Brettet: kortene i én rekkefølge, brede over hele siden, smale fordelt i to balanserte kolonner ----------
+// Smale kort som står etter hverandre deles på to kolonner (hvert kort i den korteste kolonnen), så det ikke blir tomrom.
+// Står et smalt kort alene, går det over hele bredden. Lagres per nettleser i gmBoard {order, size}.
+const BOARD_DEF = [['now', 'wide'], ['profile', 'half'], ['ach', 'half'], ['stats', 'wide'], ['pick', 'wide'], ['fchead', 'wide'], ['chart', 'wide'],
+  ['goal', 'half'], ['week', 'half'], ['today', 'half'], ['recent', 'half'], ['opps', 'half'], ['tools', 'half']];
+const FIXED_WIDE = new Set(['fchead']);
+function loadBoard() {
+  let b = null; try { b = JSON.parse(localStorage.getItem('gmBoard') || 'null'); } catch {}
+  if (!b) {   // gammelt oppsett med soner: topp/bunn = bred, venstre/høyre = smal
+    let lay = null; try { lay = JSON.parse(localStorage.getItem('gmLayout') || 'null'); } catch {}
+    if (lay) {
+      b = {order: [], size: {}};
+      for (const z of ['g-top', 'g-l', 'g-r', 'g-bot', 'f-top', 'f-l', 'f-r', 'f-bot'])
+        for (const k of lay[z] || []) if (!b.order.includes(k)) { b.order.push(k); b.size[k] = /-(l|r)$/.test(z) ? 'half' : 'wide'; }
+    }
   }
+  b = b || {order: [], size: {}};
+  BOARD_DEF.forEach(([k], i) => {   // nye kort settes inn etter kortet foran dem i standardrekkefølgen
+    if (b.order.includes(k)) return;
+    const prev = BOARD_DEF.slice(0, i).reverse().find(([p]) => b.order.includes(p));
+    b.order.splice(prev ? b.order.indexOf(prev[0]) + 1 : 0, 0, k);
+  });
+  b.order = b.order.filter(k => BOARD_DEF.some(([d]) => d === k));
+  return b;
 }
-applyLayout();
+let board = loadBoard();
+const saveBoard = () => localStorage.setItem('gmBoard', JSON.stringify(board));
+const sizeOf = k => FIXED_WIDE.has(k) ? 'wide' : board.size[k] || (BOARD_DEF.find(([d]) => d === k) || [])[1] || 'half';
+const cardEl = k => document.querySelector(`#board [data-sec="${k}"]`);
+const isVis = el => el && !el.hidden && !el.classList.contains('off') && el.getClientRects().length > 0;
+const narrowQ = matchMedia('(max-width: 860px)');
+let boardSig = '', boardPending = false;
+function layoutBoard(force) {
+  const root = $('board'); if (!root) return;
+  const narrow = narrowQ.matches, GAP = 20;
+  root.classList.add('measure');   // naturlige høyder, uten utfyllingen nederst i kolonnene
+  try { layoutInner(root, narrow, GAP, force); } finally { root.classList.remove('measure'); markFill(root); }
+}
+function markFill(root) {
+  root.querySelectorAll('.col').forEach(col => {
+    const last = [...col.children].filter(isVis).pop();
+    [...col.children].forEach(c => c.classList.toggle('colfill', c === last));
+  });
+  root.querySelectorAll(':scope > .colfill').forEach(c => c.classList.remove('colfill'));
+}
+function layoutInner(root, narrow, GAP, force) {
+  const blocks = []; let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const vis = run.filter(isVis);
+    if (narrow || vis.length < 2) run.forEach(el => blocks.push({one: el}));
+    else {
+      // fordel i rekkefølge: hvert kort i den korteste kolonnen
+      const h = [0, 0], cols = [[], []];
+      for (const el of run) { const c = !isVis(el) ? (cols[0].length <= cols[1].length ? 0 : 1) : h[0] <= h[1] ? 0 : 1; cols[c].push(el); if (isVis(el)) h[c] += el.offsetHeight + GAP; }
+      // nåværende fordeling (for å ikke flytte kort fram og tilbake ved små høydeendringer)
+      const cur = [0, 0]; let curOk = true;
+      for (const el of run) { const col = el.parentElement; if (!col.classList.contains('col')) { curOk = false; break; } if (isVis(el)) cur[col.dataset.c] += el.offsetHeight + GAP; }
+      blocks.push({cols, gain: curOk ? Math.max(...cur) - Math.max(...h) : Infinity});
+    }
+    run = [];
+  };
+  for (const k of board.order) { const el = cardEl(k); if (!el) continue; el.classList.toggle('wide', sizeOf(k) === 'wide'); if (sizeOf(k) === 'wide') { flush(); blocks.push({one: el}); } else run.push(el); }
+  flush();
+  const sig = blocks.map(b => b.one ? b.one.dataset.sec : '[' + b.cols.map(c => c.map(e => e.dataset.sec).join(',')).join('|') + ']').join(' ');
+  const shape = sig.replace(/\[([^\]]*)\]/g, (m, x) => '[' + x.replace(/\|/g, ',').split(',').sort().join(',') + ']');
+  const curShape = boardSig.replace(/\[([^\]]*)\]/g, (m, x) => '[' + x.replace(/\|/g, ',').split(',').sort().join(',') + ']');
+  if (!force && sig === boardSig) return;
+  if (!force && shape === curShape && blocks.every(b => b.one || b.gain < 80)) return;   // samme kort, liten gevinst: la dem stå
+  const act = document.activeElement;
+  if (!force && act && act !== document.body && root.contains(act)) { boardPending = true; return; }   // ikke flytt mens du skriver
+  const kids = blocks.map(b => {
+    if (b.one) return b.one;
+    const pair = document.createElement('div'); pair.className = 'pair';
+    b.cols.forEach((c, i) => { const col = document.createElement('div'); col.className = 'col'; col.dataset.c = i; col.append(...c); pair.append(col); });
+    return pair;
+  });
+  root.replaceChildren(...kids);
+  boardSig = sig; boardPending = false;
+}
+let boardRaf = 0;
+const relayout = force => { cancelAnimationFrame(boardRaf); boardRaf = requestAnimationFrame(() => layoutBoard(force)); };
+const ro = new ResizeObserver(() => relayout());
+document.querySelectorAll('#board [data-sec]').forEach(el => ro.observe(el));
+narrowQ.addEventListener('change', () => relayout(true));
+document.addEventListener('focusout', () => setTimeout(() => { if (boardPending) relayout(); }, 50));
+layoutBoard(true);
 function moveCard(k, dir) {
-  const el = document.querySelector(`.zone [data-sec="${k}"]`); if (!el) return;
-  const zs = zones(), zi = zs.indexOf(el.parentElement);
-  const sib = [...el.parentElement.children].filter(c => c.dataset.sec && !c.classList.contains('off'));
-  const i = sib.indexOf(el);
-  if (dir < 0 && i > 0) sib[i - 1].before(el);
-  else if (dir > 0 && i < sib.length - 1) sib[i + 1].after(el);
-  else if (dir < 0 && zi > 0) zs[zi - 1].appendChild(el);
-  else if (dir > 0 && zi < zs.length - 1) zs[zi + 1].prepend(el);
-  saveLayout(); decorateCards(); el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  const vis = board.order.filter(x => x === k || isVis(cardEl(x)));
+  const i = vis.indexOf(k), j = i + dir; if (j < 0 || j >= vis.length) return;
+  board.order.splice(board.order.indexOf(k), 1);
+  board.order.splice(board.order.indexOf(vis[j]) + (dir > 0 ? 1 : 0), 0, k);
+  saveBoard(); layoutBoard(true); decorateCards(); cardEl(k).scrollIntoView({block: 'nearest', behavior: 'smooth'});
 }
-let dragKey = null;
+let dragKey = null, dropAt = null;
 const ph = document.createElement('div'); ph.className = 'drop-ph';
 document.addEventListener('dragstart', e => {
-  const el = editing && e.target.closest && e.target.closest('.zone > [data-sec]'); if (!el) return;
+  const el = editing && e.target.closest && e.target.closest('#board [data-sec]'); if (!el) return;
   dragKey = el.dataset.sec; el.classList.add('dragging');
   e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragKey);
 });
 document.addEventListener('dragend', () => {
-  document.querySelectorAll('.dragging').forEach(x => x.classList.remove('dragging'));
-  document.querySelectorAll('.zone.over').forEach(x => x.classList.remove('over')); ph.remove(); dragKey = null;
+  document.querySelectorAll('.dragging').forEach(x => x.classList.remove('dragging')); ph.remove(); dragKey = null; dropAt = null;
 });
 document.addEventListener('dragover', e => {
-  if (!dragKey) return;
-  const z = e.target.closest && e.target.closest('.zone'); if (!z) return;
+  if (!dragKey || !e.target.closest || !e.target.closest('#board')) return;
   e.preventDefault();
-  document.querySelectorAll('.zone.over').forEach(x => x !== z && x.classList.remove('over')); z.classList.add('over');
-  const kids = [...z.children].filter(c => c.dataset.sec && !c.classList.contains('dragging') && !c.classList.contains('off'));
-  const before = kids.find(c => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
-  before ? before.before(ph) : z.appendChild(ph);
+  let t = e.target.closest('[data-sec]');
+  if (!t || t.dataset.sec === dragKey) {   // i et mellomrom: nærmeste kort i høyden
+    const cards = board.order.map(cardEl).filter(c => isVis(c) && c.dataset.sec !== dragKey);
+    t = cards.reduce((best, c) => { const r = c.getBoundingClientRect(), d = Math.min(Math.abs(e.clientY - r.top), Math.abs(e.clientY - r.bottom)) + (e.clientX < r.left || e.clientX > r.right ? 400 : 0); return !best || d < best.d ? {c, d} : best; }, null)?.c;
+    if (!t) return;
+  }
+  const r = t.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+  dropAt = {k: t.dataset.sec, after};
+  after ? t.after(ph) : t.before(ph);
 });
 document.addEventListener('drop', e => {
   if (!dragKey) return;
   e.preventDefault(); e.stopPropagation();
-  const el = document.querySelector(`.zone [data-sec="${dragKey}"]`);
-  if (el && ph.parentElement) ph.replaceWith(el);
-  ph.remove(); saveLayout(); decorateCards();
+  if (dropAt && dropAt.k !== dragKey) {
+    board.order.splice(board.order.indexOf(dragKey), 1);
+    board.order.splice(board.order.indexOf(dropAt.k) + (dropAt.after ? 1 : 0), 0, dragKey);
+    saveBoard();
+  }
+  ph.remove(); dragKey = null; dropAt = null; layoutBoard(true); decorateCards();
 }, true);
 
 let decT = null;
 new MutationObserver(() => { clearTimeout(decT); decT = setTimeout(decorateCards, 30); }).observe(document.querySelector('main'), {childList: true, subtree: true});
 function rerenderAll() { applySections(); if (state) { lastProfSig = ''; render(state); } else if (gameG) renderGame(gameG); decorateCards(); }
 function setEditing(on) {
-  editing = on; document.body.classList.toggle('editing', on); $('editBar').hidden = !on; rerenderAll();
+  editing = on; document.body.classList.toggle('editing', on); $('editBar').hidden = !on; rerenderAll(); relayout(true);
 }
 $('editBtn').addEventListener('click', () => { if (location.hash === '#innstillinger') location.hash = ''; setEditing(true); });
 $('editDone').addEventListener('click', () => setEditing(false));
@@ -1449,6 +1504,8 @@ document.addEventListener('click', e => {
   const t = e.target;
   const mv = t.closest('[data-mv]');
   if (mv) return moveCard(mv.dataset.mv, Number(mv.dataset.dir));
+  const sz = t.closest('[data-size]');
+  if (sz) { const k = sz.dataset.size; board.size[k] = sizeOf(k) === 'wide' ? 'half' : 'wide'; saveBoard(); layoutBoard(true); return decorateCards(); }
   const col = t.closest('[data-col]');
   if (col) { const k = col.dataset.col; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); localStorage.setItem('gmCollapsed', JSON.stringify([...collapsed])); return decorateCards(); }
   const hide = t.closest('[data-hide]');
@@ -1457,7 +1514,7 @@ document.addEventListener('click', e => {
   if (sh) { gHide.delete('sec:' + sh.dataset.showSec); saveHide(); return rerenderAll(); }
   const pr = t.closest('[data-preset]');
   if (pr) { gHide = new Set([...PRESETS[pr.dataset.preset], ...(pr.dataset.preset === 'all' ? [] : ['Daglig oppdrag'])]); collapsed.clear();
-    if (pr.dataset.preset === 'all' && localStorage.getItem('gmLayout') && confirm('Sette kortene tilbake på standardplassene også?')) { localStorage.removeItem('gmLayout'); saveHide(); localStorage.setItem('gmCollapsed', '[]'); return location.reload(); }
+    if (pr.dataset.preset === 'all' && (localStorage.getItem('gmBoard') || localStorage.getItem('gmLayout')) && confirm('Sette kortene tilbake på standardplassene og -størrelsene også?')) { localStorage.removeItem('gmBoard'); localStorage.removeItem('gmLayout'); saveHide(); localStorage.setItem('gmCollapsed', '[]'); return location.reload(); }
     localStorage.setItem('gmCollapsed', '[]'); saveHide(); return rerenderAll(); }
   if (editing) {
     const el = t.closest('[data-hk]');
@@ -1490,7 +1547,7 @@ $('setView').addEventListener('change', e => {
 });
 $('resetView').addEventListener('click', () => {
   if (!confirm('Tilbakestille visningen i denne nettleseren?')) return;
-  gHide = new Set(HIDE_DEFAULT); ['gmHide', 'goalOpt', 'gmCollapsed', 'achN', 'chartRange', 'gmLayout'].forEach(k => localStorage.removeItem(k));
+  gHide = new Set(HIDE_DEFAULT); ['gmHide', 'goalOpt', 'gmCollapsed', 'achN', 'chartRange', 'gmLayout', 'gmBoard'].forEach(k => localStorage.removeItem(k));
   location.reload(); return;
   collapsed.clear();
   goalOpt = {...GOAL_DEF}; applySections(); renderSettingsView(); if (state) render(state);
