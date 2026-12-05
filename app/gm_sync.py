@@ -1,0 +1,786 @@
+"""Henter Fight club-kamper rett fra gambinomafia.no med brukerens egen innlogging.
+
+Bare lesing: de samme to kallene som spillsiden selv gjør når den lastes
+(api/fightClub/state og api/fightClub/history). Ingen kall som endrer noe i spillet.
+Ved antibot-sperre, utløpt innlogging eller andre avvisninger stopper synken og
+venter på at brukeren kobler til på nytt.
+"""
+import gzip
+import json
+import random
+import re
+import shlex
+import threading
+import time
+import urllib.error
+import urllib.request
+import zlib
+
+MYPAGE_EVERY = 15  # sekunder mellom henting av «Min side» mens dashbordet er åpent (menytellere, lotto)
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit
+
+METHODS = {"KO": "KO", "SUBMISSION": "Submission", "DECISION": "Poeng"}
+KEEP_HEADERS = ("user-agent", "cookie", "x-csrf-token", "referer", "accept-language")
+
+
+class GmError(Exception):
+    def __init__(self, msg, stop=True):
+        super().__init__(msg)
+        self.stop = stop
+
+
+class GmSync:
+    def __init__(self, db, lock, tz, now, interval_active=60, interval_idle=600, page_delay=4.0):
+        self.db, self.lock, self.tz, self.now = db, lock, tz, now
+        self.interval_active, self.interval_idle, self.page_delay = interval_active, interval_idle, page_delay
+        self.wake = threading.Event()
+        self.busy = threading.Lock()
+        self.last_view = 0.0
+        self.next_at = 0.0
+        self.want_full = False
+        # live: nettlesere som lytter på /api/events, og endringsteller
+        self.watchers = 0
+        self.watch_until = 0.0
+        self.version = 0
+        self.changed = threading.Condition()
+        self.sse_state = "av"          # av | kobler til | live | sperret
+        self.sse_blocked_until = 0.0
+        self.sse_note = None
+        self.last_sync_mono = 0.0
+        # live status for hele spillet (fra spillets egen strøm, ingen ekstra forespørsler)
+        self.game = {}
+        self.game_since = {}     # handling -> når den sist byttet klar/ikke klar (unix)
+        self.counters = {}
+        self.game_seen = None
+        db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
+        cols = [r[1] for r in db.execute("PRAGMA table_info(fights)")]
+        if "match_id" not in cols:
+            db.execute("ALTER TABLE fights ADD COLUMN match_id INTEGER")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS fights_match ON fights(match_id) WHERE match_id IS NOT NULL")
+        db.commit()
+
+    # ---------- innstillinger ----------
+    def _get(self, key, default=None):
+        r = self.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return json.loads(r[0]) if r else default
+
+    def _set(self, key, value):
+        self.db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (key, json.dumps(value)))
+
+    def status(self) -> dict:
+        conn = self._get("gm_conn")
+        st = self._get("gm_status", {})
+        return {
+            "connected": bool(conn), "paused": bool(st.get("paused")), "error": st.get("error"),
+            "last_sync": st.get("last_sync"), "last_added": st.get("last_added"),
+            "total_remote": st.get("total_remote"), "running": self.busy.locked(),
+            "next_in": max(0, int(self.next_at - time.time())) if conn and not st.get("paused") else None,
+            "live": self.sse_state, "live_note": self.sse_note,
+            "fighter": self._get("gm_fighter") if conn else None,
+            "game": self._game_view() if conn and self.game else None,
+        }
+
+    def _status(self, **kw):
+        st = self._get("gm_status", {})
+        st.update(kw)
+        self._set("gm_status", st)
+
+    # ---------- tilkobling ----------
+    @staticmethod
+    def parse_curl(text: str) -> dict:
+        """Leser «Kopier som cURL» fra Firefox/Chrome og beholder bare det som trengs."""
+        text = text.strip().replace("\\\r\n", " ").replace("\\\n", " ")
+        try:
+            parts = shlex.split(text)
+        except ValueError:
+            raise ValueError("Klarte ikke å lese cURL-kommandoen. Kopier den på nytt fra Firefox.")
+        url, headers = None, {}
+        i = 0
+        while i < len(parts):
+            p = parts[i]
+            if p in ("-H", "--header") and i + 1 < len(parts):
+                k, _, v = parts[i + 1].partition(":")
+                headers[k.strip().lower()] = v.strip()
+                i += 2
+                continue
+            if p in ("-b", "--cookie") and i + 1 < len(parts):
+                headers["cookie"] = parts[i + 1]
+                i += 2
+                continue
+            if p.startswith("http"):
+                url = p
+            i += 1
+        if not url or "gambinomafia" not in url:
+            raise ValueError("Fant ingen gambinomafia-adresse i teksten. Bruk «Kopier som cURL» på et kall i Fight club.")
+        if not headers.get("cookie"):
+            raise ValueError("Fant ingen Cookie i teksten. Kopier som cURL (ikke bare URL-en).")
+        u = urlsplit(url)
+        base = f"{u.scheme}://{u.netloc}"
+        conn = {"base": base, "headers": {k: v for k, v in headers.items() if k in KEEP_HEADERS}}
+        ref = headers.get("referer", "")
+        if "side=fight_club" not in ref:
+            m = re.search(r"[?&]k=([\w-]+)", url + " " + ref)
+            conn["headers"]["referer"] = f"{base}/?side=fight_club" + (f"&k={m.group(1)}" if m else "")
+        conn["headers"].setdefault("user-agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
+        return conn
+
+    def connect(self, curl_text: str):
+        conn = self.parse_curl(curl_text)
+        with self.lock:
+            self._set("gm_conn", conn)
+            self._status(paused=False, error=None)
+            self.db.commit()
+        self.want_full = True
+        self.wake.set()
+
+    def disconnect(self):
+        with self.lock:
+            self.db.execute("DELETE FROM settings WHERE key IN ('gm_conn','gm_status')")
+            self.db.commit()
+
+    def request_sync(self, full=False):
+        with self.lock:
+            if not self._get("gm_conn"):
+                raise ValueError("Ikke koblet til gambinomafia.no.")
+            self._status(paused=False, error=None)
+            self.db.commit()
+        self.want_full = self.want_full or full
+        self.wake.set()
+
+    # ---------- live mot nettleseren ----------
+    def bump(self):
+        with self.changed:
+            self.version += 1
+            self.changed.notify_all()
+
+    def watch(self, delta):
+        with self.changed:
+            self.watchers += delta
+            if self.watchers <= 0:
+                self.watchers = 0
+                self.watch_until = time.time() + 120  # hold strømmen litt etter at siden lukkes
+        if delta > 0:
+            self.last_view = time.time()
+            self.wake.set()
+
+    def watched(self):
+        return self.watchers > 0 or time.time() < self.watch_until
+
+    def wait_change(self, version, timeout):
+        with self.changed:
+            self.changed.wait_for(lambda: self.version != version, timeout)
+            return self.version
+
+    def viewed(self):
+        """Kalles når dashbordet hentes: synk oftere mens siden er i bruk."""
+        was_idle = time.time() - self.last_view > self.interval_active * 2
+        self.last_view = time.time()
+        if was_idle and time.time() - (self._last_sync_ts or 0) > self.interval_active:
+            self.wake.set()
+
+    _last_sync_ts = 0.0
+
+    # ---------- HTTP mot spillet ----------
+    def _http(self, conn, method, path, body=None, accept="application/json, text/plain, */*"):
+        h = {"User-Agent": conn["headers"]["user-agent"], "Cookie": conn["headers"]["cookie"],
+             "Accept": accept, "Accept-Language": conn["headers"].get("accept-language", "nb-NO,nb;q=0.9,no;q=0.8,en;q=0.5"),
+             "Accept-Encoding": "gzip, deflate", "Referer": conn["headers"]["referer"]}
+        data = None
+        if method == "POST":
+            data = json.dumps(body or {}).encode()
+            h.update({"Content-Type": "application/json", "Origin": conn["base"]})
+            if conn["headers"].get("x-csrf-token"):
+                h["X-CSRF-Token"] = conn["headers"]["x-csrf-token"]
+        req = urllib.request.Request(conn["base"] + path, data=data, headers=h, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                raw, code, final = r.read(), r.status, r.geturl()
+                enc = r.headers.get("Content-Encoding", "")
+        except urllib.error.HTTPError as e:
+            raw, code, final, enc = e.read(), e.code, e.geturl(), e.headers.get("Content-Encoding", "")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise GmError(f"Får ikke kontakt med gambinomafia.no ({e.__class__.__name__}). Prøver igjen senere.", stop=False)
+        if enc == "gzip":
+            raw = gzip.decompress(raw)
+        elif enc == "deflate":
+            raw = zlib.decompress(raw)
+        return code, raw.decode("utf-8", "replace"), final
+
+    def _refresh_csrf(self, conn):
+        code, html, _ = self._http(conn, "GET", urlsplit(conn["headers"]["referer"]).path + "?" +
+                                   urlsplit(conn["headers"]["referer"]).query, accept="text/html,*/*")
+        m = re.search(r'<meta name="csrf-token" content="([0-9a-f]+)"', html)
+        if code != 200 or not m:
+            raise GmError("Innloggingen er utløpt. Logg inn i spillet og lim inn en ny cURL.")
+        conn["headers"]["x-csrf-token"] = m.group(1)
+        with self.lock:
+            self._set("gm_conn", conn)
+            self.db.commit()
+
+    def _api(self, conn, name, body, retried=False):
+        code, text, _ = self._http(conn, "POST", "/api/fightClub/" + name, body)
+        if code == 419 and not retried:
+            self._refresh_csrf(conn)
+            return self._api(conn, name, body, True)
+        if code == 429 or "ANTIBOT" in text:
+            raise GmError("Spillet ba om antibot-sjekk. Synken er stoppet: løs sjekken i spillet, og trykk «Synk nå» etterpå.")
+        if code in (401, 403):
+            raise GmError(f"Spillet avviste forespørselen (HTTP {code}). Logg inn på nytt og lim inn en ny cURL.")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            if code >= 500:
+                raise GmError(f"Spillet svarte med feil (HTTP {code}). Prøver igjen senere.", stop=False)
+            raise GmError("Fikk en nettside i stedet for data, sannsynligvis utlogget. Logg inn og lim inn en ny cURL.")
+        if data.get("error") is True:
+            msg = re.sub(r"<[^>]+>", "", str(data.get("error_msg") or "ukjent feil"))
+            if re.search(r"fengsel|sykehus|bunker|IN_PRISON|IN_HOSPITAL|IN_BUNKER", msg, re.I):
+                raise GmError(f"Spillet svarte: {msg} Prøver igjen når du er ute.", stop=False)
+            raise GmError(f"Spillet svarte: {msg}")
+        return data
+
+    # ---------- fletting ----------
+    def _merge(self, m: dict) -> str:
+        mid = int(m["matchId"])
+        ts = datetime.fromtimestamp(int(m["date"]), self.tz).strftime("%Y-%m-%d %H:%M")
+        opp = str(m["opponentNick"]).strip()
+        res = "Seier" if m.get("won") else "Tap"
+        method = METHODS.get(str(m.get("method") or "").upper())
+        rating = m.get("ratingDelta")
+        rating = int(rating) if rating is not None else None
+        stake = int(m["stake"]) if m.get("stake") is not None else None
+        role = "Angrep" if m.get("wasChallenger") else "Forsvar"
+        if self.db.execute("SELECT 1 FROM fights WHERE match_id=?", (mid,)).fetchone():
+            return "duplicate"
+        cand = self.db.execute(
+            "SELECT id FROM fights WHERE match_id IS NULL AND opponent=? AND result=?"
+            " AND ABS(strftime('%s', ts) - strftime('%s', ?)) <= 1200"
+            " ORDER BY ABS(strftime('%s', ts) - strftime('%s', ?)) LIMIT 1",
+            (opp, res, ts, ts)).fetchone()
+        if cand:
+            self.db.execute("UPDATE fights SET match_id=?, ts=?, method=COALESCE(?, method), rating=COALESCE(?, rating),"
+                            " stake=COALESCE(?, stake), role=? WHERE id=?",
+                            (mid, ts, method, rating, stake, role, cand[0]))
+            return "updated"
+        self.db.execute(
+            "INSERT INTO fights(ts,opponent,result,method,rating,stake,role,source,batch,created_at,match_id)"
+            " VALUES(?,?,?,?,?,?,?, 'gm', 'gm', ?, ?)",
+            (ts, opp, res, method, rating, stake, role, self.now().isoformat(), mid))
+        return "added"
+
+    def _merge_rows(self, rows) -> dict:
+        c = {"added": 0, "updated": 0, "duplicate": 0}
+        with self.lock:
+            for m in sorted(rows, key=lambda r: (int(r["date"]), int(r["matchId"]))):
+                c[self._merge(m)] += 1
+            self.db.commit()
+        return c
+
+    # ---------- selve synken ----------
+    def sync_once(self, full=False) -> dict:
+        with self.lock:
+            conn = self._get("gm_conn")
+        if not conn:
+            return {}
+        data = self._api(conn, "state", {})
+        st = data.get("state") or {}
+        recent = st.get("recent") or []
+        total_remote = st.get("historyTotal") or 0
+        counts = self._merge_rows(recent)
+        new_in_recent = counts["added"] + counts["updated"]
+        # Hent eldre sider hvis alt i «recent» var nytt (hull) eller ved full synk
+        if full or (recent and new_in_recent == len(recent)):
+            per = 30
+            pages = max(1, -(-total_remote // per))
+            for p in range(1, pages + 1):
+                time.sleep(self.page_delay + random.uniform(0, 2))
+                h = (self._api(conn, "history", {"page": p, "matchId": 0}).get("history") or {})
+                c = self._merge_rows(h.get("rows") or [])
+                for k in counts:
+                    counts[k] += c[k]
+                if not full and c["added"] + c["updated"] == 0:
+                    break
+        fighter = st.get("fighter") or {}
+        with self.lock:
+            if fighter.get("rating") is not None and recent:
+                newest = max(recent, key=lambda r: (int(r["date"]), int(r["matchId"])))
+                self.db.execute("UPDATE fights SET rating_after=? WHERE match_id=?",
+                                (int(fighter["rating"]), int(newest["matchId"])))
+            prev_rating = self._get("gm_rating")
+            self._set("gm_rating", fighter.get("rating"))
+            keep = ("nick", "level", "xp", "xpNextLevel", "xpPercent", "belt", "beltName", "league", "leagueName",
+                    "rating", "wins", "losses", "streakCurrent", "streakBest", "specialty", "unspent")
+            fsub = {k: fighter.get(k) for k in keep if k in fighter}
+            cfg = st.get("config") or {}
+            cd = st.get("cooldowns") or {}
+            fsub["daily"] = fighter.get("daily") or None
+            fsub["cfg"] = {k: cfg.get(k) for k in ("trainingsPerDay", "xpFightsPerDay", "restedPerDay", "fightXpWin",
+                                                   "fightXpLoss", "firstWinXp", "dayRolloverClock") if k in cfg}
+            fsub["cooldowns"] = {k: cd.get(k) for k in ("trainReadyAt", "fightReadyAt", "goldenHour") if k in cd}
+            # Motstandere som ligger ute og kan utfordres (som spillets egen lobby: ikke deg selv)
+            fsub["lobby"] = [{k: p.get(k) for k in ("nick", "rating", "stake", "isBot", "temperament", "blocked", "revengeForMe", "level")}
+                             for p in (st.get("lobby") or []) if not p.get("isMine")]
+            mp = st.get("myPot")
+            fsub["myPot"] = {"stake": mp.get("stake"), "revenge": mp.get("revenge")} if isinstance(mp, dict) else None
+            if isinstance(st.get("serverTime"), (int, float)):
+                fsub["clock_offset"] = round(st["serverTime"] - time.time())
+            fsub["xp_today"], fsub["xp_since"] = self._xp_today(fighter.get("xp"), fsub["cfg"].get("dayRolloverClock"))
+            cmp_old = dict(self._get("gm_fighter") or {}); cmp_old.pop("clock_offset", None)
+            cmp_new = dict(fsub); cmp_new.pop("clock_offset", None)
+            fighter_changed = cmp_old != cmp_new
+            if fighter:
+                self._set("gm_fighter", fsub)
+            self._status(last_sync=self.now().strftime("%Y-%m-%d %H:%M"), last_added=counts["added"],
+                         total_remote=total_remote, error=None, paused=False)
+            self.db.commit()
+        self._last_sync_ts = time.time()
+        self._schedule_fight_check((st.get("cooldowns") or {}).get("fightReadyAt"), st.get("serverTime"))
+        if counts["added"] or counts["updated"] or prev_rating != fighter.get("rating") or fighter_changed:
+            self.bump()
+        return counts
+
+    def _xp_today(self, xp, rollover):
+        """XP siden døgnskiftet: nåværende XP minus første XP vi så etter skiftet."""
+        if xp is None:
+            return None, None
+        now = self.now()
+        try:
+            hh, mm = (int(x) for x in str(rollover or "00:00").split(":")[:2])
+        except ValueError:
+            hh, mm = 0, 0
+        start = now.replace(hour=hh, minute=mm)
+        if now < start:
+            start -= timedelta(days=1)
+        day = start.strftime("%Y-%m-%d %H:%M")
+        base = self._get("gm_xp_day")
+        if not base or base.get("day") != day or xp < base.get("xp", 0):
+            base = {"day": day, "xp": int(xp), "seen": now.strftime("%Y-%m-%d %H:%M")}
+            self._set("gm_xp_day", base)
+        late = datetime.strptime(base["seen"], "%Y-%m-%d %H:%M") - start > timedelta(minutes=15)
+        return int(xp) - base["xp"], (base["seen"] if late else None)
+
+    _fight_timer = None
+    _fight_timer_at = None
+
+    def _schedule_fight_check(self, ready_at, server_time):
+        """Hent ny lobby i det kamp-nedtellingen er ferdig, så «klar for kamp» bygger på ferske data."""
+        if not ready_at:
+            return
+        offset = (server_time - time.time()) if isinstance(server_time, (int, float)) else 0
+        wait = ready_at - offset - time.time() + 1
+        if wait <= 0 or ready_at == self._fight_timer_at:
+            return
+        if self._fight_timer:
+            self._fight_timer.cancel()
+        self._fight_timer_at = ready_at
+        self._fight_timer = threading.Timer(wait, self.wake.set)
+        self._fight_timer.daemon = True
+        self._fight_timer.start()
+
+    def _fight_waiting(self):
+        """Kamp-nedtellingen er ferdig og noen ligger ute: lobbyen kan endre seg uten varsel fra spillet."""
+        with self.lock:
+            f = self._get("gm_fighter") or {}
+        ready_at = (f.get("cooldowns") or {}).get("fightReadyAt") or 0
+        return ready_at and ready_at - (f.get("clock_offset") or 0) <= time.time()
+
+    def loop(self):
+        while True:
+            with self.lock:
+                conn = self._get("gm_conn")
+                paused = self._get("gm_status", {}).get("paused")
+            if conn and not paused:
+                gap = time.time() - self.last_sync_mono
+                if gap < 2:
+                    time.sleep(2 - gap)  # aldri tettere enn hvert 2. sekund
+                self.last_sync_mono = time.time()
+                with self.busy:
+                    full, self.want_full = self.want_full, False
+                    try:
+                        c = self.sync_once(full)
+                        print("gm-synk:", json.dumps(c), flush=True)
+                    except GmError as e:
+                        print("gm-synk feilet:", e, flush=True)
+                        with self.lock:
+                            self._status(error=str(e), paused=e.stop)
+                            self.db.commit()
+                        self.bump()
+                    except Exception as e:  # uventet format o.l.: stopp heller enn å mase
+                        print("gm-synk uventet feil:", repr(e), flush=True)
+                        with self.lock:
+                            self._status(error=f"Uventet svar fra spillet ({e.__class__.__name__}). Synken er stoppet.", paused=True)
+                            self.db.commit()
+                        self.bump()
+            active = self.watched() or time.time() - self.last_view < self.interval_active * 3
+            delay = self.interval_idle
+            if active:
+                # Med live-strømmen oppe er tidsstyrt henting bare et sikkerhetsnett
+                delay = self.interval_active * 3 if self.sse_state == "live" else self.interval_active
+                if self.watched() and self._fight_waiting():
+                    delay = min(delay, 30)  # klar for kamp: hold lobbyen fersk
+            delay *= random.uniform(0.85, 1.25)
+            self.next_at = time.time() + delay
+            self.wake.wait(delay)
+            self.wake.clear()
+
+    # ---------- live-strøm fra spillet ----------
+    def poke(self):
+        """En Fight club-hendelse fra spillet: hent ny state med en gang (begrenset i loop)."""
+        self.wake.set()
+
+    def _set_sse(self, state, note=None):
+        if (state, note) != (self.sse_state, self.sse_note):
+            self.sse_state, self.sse_note = state, note
+            self.bump()
+
+    def sse_loop(self):
+        attempt = 0
+        while True:
+            with self.lock:
+                conn = self._get("gm_conn")
+                paused = self._get("gm_status", {}).get("paused")
+            if not conn or paused or time.time() < self.sse_blocked_until:
+                if self.sse_state != "sperret" or time.time() >= self.sse_blocked_until:
+                    self._set_sse("av")
+                time.sleep(3)
+                continue
+            self._set_sse("kobler til")
+            try:
+                ended = self._sse_stream(conn)
+                attempt = 0 if ended == "closed" else attempt + 1
+            except Exception as e:  # nettverk o.l.
+                print("gm-live feilet:", repr(e), flush=True)
+                attempt += 1
+            if self.sse_state not in ("sperret",):
+                self._set_sse("av")
+            time.sleep(min(60, 2 * (2 ** min(attempt, 5))) * random.uniform(0.8, 1.2))
+
+    def _sse_stream(self, conn):
+        h = {"User-Agent": conn["headers"]["user-agent"], "Cookie": conn["headers"]["cookie"],
+             "Accept": "text/event-stream", "Cache-Control": "no-cache", "Referer": conn["headers"]["referer"],
+             "Accept-Language": conn["headers"].get("accept-language", "nb-NO,nb;q=0.9")}
+        tab = self._get("gm_tab")
+        if not tab:
+            tab = "homeserv-" + "".join(random.choice("abcdef0123456789") for _ in range(8))
+            with self.lock:
+                self._set("gm_tab", tab)
+                self.db.commit()
+        url = f"{conn['base']}/sse/LiveStream?ts={int(time.time() * 1000)}&tabId={tab}"
+        req = urllib.request.Request(url, headers=h)
+        with urllib.request.urlopen(req, timeout=45) as r:  # hjerteslag kommer hvert 15. s
+            if "text/event-stream" not in r.headers.get("Content-Type", ""):
+                raise GmError("Live-strømmen svarte ikke som forventet.", stop=False)
+            self._set_sse("live")
+            event, data = None, []
+            for raw in r:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if line.startswith("event:"):
+                    event = line[6:].strip()
+                elif line.startswith("data:"):
+                    data.append(line[5:].strip())
+                elif line == "":
+                    if event:
+                        if self._sse_event(event, "\n".join(data)) == "stop":
+                            return "stopped"
+                    event, data = None, []
+        return "closed"
+
+    GAME_KEYS = ("actionReadyMenu", "health", "cashHand", "cashBank", "cashStatus", "actionReady", "companyPayout", "pokerResult",
+                 "points", "bullets", "bcFireBullets", "airRaidMessage", "airRaidMessageText", "airRaidEndTime")
+
+    def _game_update(self, d):
+        new = {k: d.get(k) for k in self.GAME_KEYS if k in d}
+        old_ready = (self.game.get("actionReady") or {})
+        for k, v in (new.get("actionReady") or {}).items():
+            if k not in old_ready or old_ready[k] != v:
+                self.game_since[k] = time.time() if old_ready else None
+        if "actionReadyMenu" in new and new["actionReadyMenu"] != self.game.get("actionReadyMenu"):
+            first = "actionReadyMenu" not in self.game
+            self.game_since["_confined"] = None if first else time.time()
+            if new["actionReadyMenu"] is False:
+                print("gm-live: sperret inne, sjekker hvor", flush=True)
+                self.game["confinement"] = {"where": None, "text": None, "checking": True}
+                threading.Thread(target=self._watch_confinement, daemon=True).start()
+            else:
+                if not first:
+                    print("gm-live: ute igjen", flush=True)
+                self.game["confinement"] = None
+        # Min side: les nedtellingene når en handling går fra klar til ikke klar (brukt), eller ved inn/ut av fengsel o.l.
+        used = [k for k, v in (new.get("actionReady") or {}).items() if old_ready.get(k) is True and v is False]
+        if not old_ready and new.get("actionReady") is not None:
+            self._mypage_soon(1, "oppstart")
+        elif used:
+            self._mypage_soon(1.5, "brukt " + ",".join(used))
+        elif "actionReadyMenu" in new and "actionReadyMenu" in self.game and new["actionReadyMenu"] != self.game["actionReadyMenu"]:
+            self._mypage_soon(1.5, "sperret" if new["actionReadyMenu"] is False else "ute")
+        elif (new.get("cashHand") is not None and self.game.get("cashHand") is not None
+              and new["cashHand"] < self.game["cashHand"]):
+            self._mypage_soon(1.5, "penger ned")  # kjøp, f.eks. lottolodd
+        elif self.watched() and time.time() - self._mypage_last > MYPAGE_EVERY:
+            self._mypage_soon(0, "jevnlig")  # mens siden er åpen: lotto o.l. uten egen hendelse
+        # Narkotikahandel: les siden etter en reise, og etter kjøp (penger ned) mens du er i Medellin
+        old_travel = old_ready.get("travel") if old_ready else None
+        new_travel = (new.get("actionReady") or {}).get("travel")
+        if not old_ready and new.get("actionReady") is not None:
+            self._narko_soon(2, "oppstart")
+        elif old_travel is True and new_travel is False:
+            self._narko_soon(3, "reise")
+        elif (new.get("cashHand") is not None and self.game.get("cashHand") is not None
+              and new["cashHand"] < self.game["cashHand"]
+              and (self.game.get("city") or "").lower().startswith("medell")
+              and not (self.game.get("narko") or {}).get("done")):
+            self._narko_soon(2, "kjøp")
+        changed = any(self.game.get(k) != v for k, v in new.items())
+        self.game.update(new)
+        self.game_seen = time.time()
+        if new.get("cashHand") is not None or new.get("cashBank") is not None:
+            total = (self.game.get("cashHand") or 0) + (self.game.get("cashBank") or 0)
+            self._day_baseline("gm_cash_day", total)
+        if changed:
+            self.bump()
+
+    snapshot_dir = None
+
+    # ---------- Min side: nøyaktige nedtellinger for alle handlinger ----------
+    _mypage_timer = None
+    _mypage_last = 0.0
+
+    def _mypage_soon(self, delay, reason):
+        if self._mypage_timer:
+            self._mypage_timer.cancel()
+        wait = max(delay, 5 - (time.time() - self._mypage_last))  # aldri tettere enn hvert 5. sekund
+        self._mypage_timer = threading.Timer(wait, self._mypage_check, args=(reason,))
+        self._mypage_timer.daemon = True
+        self._mypage_timer.start()
+
+    @staticmethod
+    def parse_mypage(page: str):
+        import html as htmllib
+        a = page.find('<div class="countPlace">')
+        if a < 0:
+            return None
+        b = page.find('<div style="clear: both;">', a)
+        region = page[a:b if b > 0 else a + 20000]
+        items = []
+        for seg in region.split('<div class="box">')[1:]:
+            seg = re.sub(r"<script.*?</script>", "", seg, flags=re.S)
+            m = re.search(r'class="(m_msg|v_msg)"[^>]*>(.*?)</div>', seg, re.S)
+            if not m:
+                continue
+            text = " ".join(htmllib.unescape(re.sub(r"<[^>]+>", "", m.group(2))).split())
+            text = re.sub(r"(\d+) (m|s|t|d)\b", r"\1\2", text)
+            sec = re.search(r'datasec="(\d+)"', seg)
+            href = re.search(r'href="([^"]+)"', seg)
+            label, _, rest = text.partition(":")
+            items.append({"label": label.strip() if rest else text, "text": text, "rest": rest.strip(),
+                          "sec": int(sec.group(1)) if sec else None, "waiting": m.group(1) == "m_msg",
+                          "href": htmllib.unescape(href.group(1)) if href else None})
+        return items
+
+    def _mypage_check(self, reason):
+        self._mypage_last = time.time()
+        with self.lock:
+            conn = self._get("gm_conn")
+        if not conn:
+            return
+        try:
+            code, page, _ = self._http(conn, "GET", "/?side=my_page", accept="text/html,*/*")
+        except GmError as e:
+            print("gm-minside: feilet:", e, flush=True)
+            return
+        items = self.parse_mypage(page)
+        if items is None:
+            print("gm-minside: fant ikke nedtellingene (HTTP", code, ")", flush=True)
+            return
+        self.game["timers"] = {"fetched": time.time(), "items": items}
+        self._page_counters(page)
+        if reason != "jevnlig":
+            print(f"gm-minside ({reason}):", " · ".join(i["text"] for i in items), flush=True)
+        self.bump()
+
+    def _page_counters(self, page):
+        """Menytellerne (fengsel, sykehus, poker …) står i hver spillside: <span data-menu-counter="prison">(3)</span>.
+        Skjult (display: none) = 0."""
+        c = {}
+        for m in re.finditer(r'<span[^>]*data-menu-counter="(\w+)"([^>]*)>\s*(?:\((\d+)\))?', page):
+            c[m.group(1)] = 0 if "display: none" in m.group(2) or not m.group(3) else int(m.group(3))
+        if c and any(self.counters.get(k) != v for k, v in c.items()):
+            self.counters.update(c)
+            self.bump()
+
+    # ---------- Narkotikahandel: varsle når alt er kjøpt i Medellin ----------
+    _narko_timer = None
+    _narko_last = 0.0
+
+    def _narko_soon(self, delay, reason):
+        if self._narko_timer:
+            self._narko_timer.cancel()
+        wait = max(delay, 5 - (time.time() - self._narko_last))  # aldri tettere enn hvert 5. sekund
+        self._narko_timer = threading.Timer(wait, self._narko_check, args=(reason,))
+        self._narko_timer.daemon = True
+        self._narko_timer.start()
+
+    def _narko_check(self, reason):
+        import html as htmllib
+        self._narko_last = time.time()
+        with self.lock:
+            conn = self._get("gm_conn")
+        if not conn:
+            return
+        try:
+            code, page, _ = self._http(conn, "GET", "/?side=drug_trafficking", accept="text/html,*/*")
+        except GmError as e:
+            print("gm-narko: feilet:", e, flush=True)
+            return
+        m = re.search(r'By:\s*<a href="/\?side=travel">([^<]+)</a>', page)
+        city = htmllib.unescape(m.group(1)).strip() if m else None
+        btn = re.search(r'<input[^>]*name="action\[buy\]"[^>]*>', page)
+        disabled = None if not btn else bool(re.search(r"\sdisabled(\s|>|=|/)", btn.group(0)))
+        body = re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S | re.I)
+        text = " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+        hm = re.search(r"Du har:\s*(.{0,200}?)\s*(?:Statistikk|$)", text)
+        in_medellin = bool(city) and city.lower().startswith("medell")
+        prev = self.game.get("narko") or {}
+        done = bool(in_medellin and disabled is True)
+        narko = {"city": city, "buy_disabled": disabled, "have": hm.group(1) if hm else None,
+                 "done": done, "checked": time.time(),
+                 "done_since": (prev.get("done_since") if prev.get("done") and prev.get("city") == city else time.time()) if done else None}
+        print(f"gm-narko ({reason}): by={city} kjøp-knapp={'grå' if disabled else 'aktiv' if disabled is False else 'mangler'} "
+              f"har={narko['have']} -> {'ALT KJØPT' if done else 'ikke ferdig'}", flush=True)
+        if city:
+            self.game["city"] = city
+        self.game["narko"] = narko
+        self.bump()
+
+    # Spillets egne sperretekster (shell.ACCESS_DENIED_*), slik de står i HTML-en til en låst side
+    CONFINED_TEXTS = (("fengsel", "under fengseloppholdet"), ("sykehus", "under sykehusoppholdet"),
+                      ("privatklinikk", "under privatklinikk oppholdet"), ("bunker", "under bunkeroppholdet"),
+                      ("helbreding", "mens skadene dine blir helbredet"), ("svak", "du er for svak til å gjøre kriminelle handlinger"))
+    _confine_watch = False
+
+    def _watch_confinement(self):
+        """Mens strømmen sier sperret inne: les en låst side (Fight club) hvert 2. min og vis spillets egen tekst."""
+        if self._confine_watch:
+            return
+        self._confine_watch = True
+        try:
+            time.sleep(1.5)
+            while self.game.get("actionReadyMenu") is False:
+                info = self._read_confinement()
+                if self.game.get("actionReadyMenu") is not False:
+                    break
+                self.game["confinement"] = info
+                self.bump()
+                for _ in range(120):
+                    if self.game.get("actionReadyMenu") is not False:
+                        break
+                    time.sleep(1)
+        finally:
+            self._confine_watch = False
+
+    def _read_confinement(self) -> dict:
+        import html as htmllib
+        import os
+        with self.lock:
+            conn = self._get("gm_conn")
+        if not conn:
+            return {"where": None, "text": None, "error": "Ikke koblet til."}
+        ref = urlsplit(conn["headers"]["referer"])
+        try:
+            code, page, _ = self._http(conn, "GET", ref.path + "?" + ref.query, accept="text/html,*/*")
+        except GmError as e:
+            return {"where": None, "text": None, "error": str(e)}
+        if self.snapshot_dir:
+            try:
+                os.makedirs(self.snapshot_dir, exist_ok=True)
+                with open(os.path.join(self.snapshot_dir, self.now().strftime("sperret-%Y%m%d-%H%M.html")), "w", encoding="utf-8") as f:
+                    f.write(page)
+                old = sorted(x for x in os.listdir(self.snapshot_dir) if x.startswith("sperret-"))
+                for x in old[:-10]:
+                    os.remove(os.path.join(self.snapshot_dir, x))
+            except OSError:
+                pass
+        body = re.sub(r"<script.*?</script>|<style.*?</style>|<!--.*?-->", " ", page, flags=re.S | re.I)
+        text = " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+        for where, phrase in self.CONFINED_TEXTS:
+            i = text.find(phrase)
+            if i >= 0:
+                start = max(text.rfind("Denne funksjonen", 0, i), text.rfind("Du må vente", 0, i), text.rfind("Din helse", 0, i))
+                start = start if start >= 0 and i - start < 120 else i
+                end = i + len(phrase) + 1
+                snippet = text[start:end].strip()
+                # ta med neste setning hvis den har et tall (f.eks. gjenværende tid)
+                m = re.match(r"\s*([^.!?]{0,160}\d[^.!?]{0,160}[.!?]?)", text[end:end + 320])
+                if m:
+                    snippet += " " + m.group(1).strip()
+                print("gm-live: sperret:", where, "|", snippet[:200], flush=True)
+                return {"where": where, "text": snippet, "checked": time.time()}
+        print("gm-live: sperret, men fant ingen kjent sperretekst (HTTP", code, ")", flush=True)
+        return {"where": None, "text": None, "checked": time.time()}
+
+    def _day_baseline(self, key, value):
+        now = self.now()
+        day = now.strftime("%Y-%m-%d")
+        with self.lock:
+            base = self._get(key)
+            if not base or base.get("day") != day:
+                self._set(key, {"day": day, "value": value, "seen": now.strftime("%H:%M")})
+                self.db.commit()
+
+    def _game_view(self):
+        g = dict(self.game)
+        base = self._get("gm_cash_day")  # kalles fra stats(), som allerede holder låsen
+        total = (g.get("cashHand") or 0) + (g.get("cashBank") or 0)
+        if base and base.get("day") == self.now().strftime("%Y-%m-%d"):
+            g["cash_today"] = total - base["value"]
+            g["cash_since"] = base["seen"] if base["seen"] > "00:15" else None
+        g["since"] = self.game_since
+        g.pop("airRaidMessageText", None) if not g.get("airRaidMessage") else None
+        g["counters"] = self.counters
+        g["seen"] = self.game_seen
+        return g
+
+    def _sse_event(self, event, data):
+        if event in ("heartbeat",) or self.sse_state != "live":
+            if event not in ("authFailed", "tooManyConnections"):
+                self._set_sse("live")
+        if event == "fightClubUpdate":
+            print("gm-live:", event, data[:160], flush=True)
+            self.poke()
+        elif event == "menuCountersUpdate":
+            try:
+                c = (json.loads(data) or {}).get("counters") or {}
+            except ValueError:
+                return
+            if any(self.counters.get(k) != v for k, v in c.items()):
+                self.counters.update(c)
+                self.bump()
+        elif event == "liveDataUpdate":
+            # Kommer ofte uten endring; hent Fight club bare når pengene faktisk har endret seg (f.eks. etter egen kamp)
+            try:
+                d = json.loads(data)
+                self._game_update(d)
+                cash = (d.get("cashHand"), d.get("cashBank"))
+            except (ValueError, AttributeError):
+                return
+            if cash == (None, None):
+                return
+            if getattr(self, "_last_cash", None) is not None and cash != self._last_cash:
+                print("gm-live: penger endret", self._last_cash, "->", cash, flush=True)
+                self.poke()
+            self._last_cash = cash
+        elif event == "authFailed":
+            self.sse_blocked_until = time.time() + 600
+            self._set_sse("sperret", "Spillet avviste live-strømmen (utlogget?). Bruker vanlig henting.")
+            self.wake.set()
+            return "stop"
+        elif event == "tooManyConnections":
+            self.sse_blocked_until = time.time() + 900
+            self._set_sse("sperret", "Spillet har for mange åpne faner for brukeren din. Live er av i 15 min, vanlig henting brukes.")
+            return "stop"
+
+    def start(self):
+        threading.Thread(target=self.loop, daemon=True, name="gm-sync").start()
+        threading.Thread(target=self.sse_loop, daemon=True, name="gm-live").start()
