@@ -46,8 +46,8 @@ def ensure_env():
             venv.create(VENV, with_pip=True)
         except Exception as e:
             say(f"Klarte ikke å lage Python-miljøet: {e}")
-            if sys.platform.startswith("linux"):
-                say("På Debian/Ubuntu: sudo apt install python3-venv   (så kjør på nytt)")
+            say("Python-installasjonen mangler modulen venv. Installer Python på nytt fra https://www.python.org/downloads/")
+            say("eller følg instruksjonene for ditt system der, og kjør på nytt.")
             sys.exit(1)
     req = open(REQ, encoding="utf-8").read()
     if not os.path.exists(STAMP) or open(STAMP, encoding="utf-8").read() != req:
@@ -75,15 +75,7 @@ def find_tesseract():
 
 
 def tesseract_hint():
-    if os.name == "nt":
-        return "winget install UB-Mannheim.TesseractOCR"
-    if sys.platform == "darwin":
-        return "brew install tesseract"
-    for mgr, cmd in (("pacman", "sudo pacman -S tesseract tesseract-data-eng"), ("apt", "sudo apt install tesseract-ocr"),
-                     ("dnf", "sudo dnf install tesseract"), ("zypper", "sudo zypper install tesseract-ocr")):
-        if shutil.which(mgr):
-            return cmd
-    return "installer pakken «tesseract» med pakkebehandleren din"
+    return "se https://tesseract-ocr.github.io/tessdoc/Installation.html"
 
 
 def port_free(port, host):
@@ -122,7 +114,7 @@ def main():
     a = ap.parse_args()
 
     if sys.version_info < (3, 9):
-        say("Fight club trenger Python 3.9 eller nyere.")
+        say("Fight club trenger Python 3.9 eller nyere. Siste versjon: https://www.python.org/downloads/")
         sys.exit(1)
 
     url = f"http://localhost:{a.port}"
@@ -153,7 +145,7 @@ def main():
     say(f"  Data:   {env['DATA_DIR']}")
     if not tess:
         say("  Skjermbilder: Tesseract mangler, så innliming av bilder virker ikke.")
-        say(f"                Live-henting fra spillet virker uten. Installer med:  {tesseract_hint()}")
+        say(f"                Live-henting fra spillet virker uten. Installere Tesseract: {tesseract_hint()}")
     say("  Stopp:  lukk dette vinduet eller trykk Ctrl+C")
     say("")
 

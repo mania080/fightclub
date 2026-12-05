@@ -91,7 +91,11 @@ class GmSync:
     @staticmethod
     def parse_curl(text: str) -> dict:
         """Leser «Kopier som cURL» fra Firefox/Chrome og beholder bare det som trengs."""
-        text = text.strip().replace("\\\r\n", " ").replace("\\\n", " ")
+        text = text.strip()
+        if '^"' in text:  # «Kopier som cURL (Windows)» / cmd: ^ er escape-tegnet
+            text = re.sub(r"\^\r?\n", " ", text)
+            text = re.sub(r"\^(.)", r"\1", text)
+        text = text.replace("\\\r\n", " ").replace("\\\n", " ")
         try:
             parts = shlex.split(text)
         except ValueError:

@@ -1623,7 +1623,7 @@ function renderGm(g) {
         <li>Åpne Fight club i Firefox mens du er innlogget.</li>
         <li>Trykk <b>F12</b> og velg fanen <b>Nettverk</b>. Last inn siden på nytt (F5).</li>
         <li>Skriv <b>fightClub</b> i filterfeltet, høyreklikk på <b>state</b> og velg <b>Kopier verdi → Kopier som cURL</b>.</li>
-        <li>Lim inn under og trykk «Koble til». Innloggingen lagres bare på homeserv, og siden viser kontoen du er innlogget med.</li>
+        <li>Lim inn under og trykk «Koble til». (Chrome/Edge: Kopier → «Copy as cURL (bash)». Firefox på Windows: både «Kopier som cURL (Windows)» og «(POSIX)» virker.) Innloggingen lagres bare på maskinen der Fight club kjører, og siden viser kontoen du er innlogget med.</li>
         ${state?.gm?.fighter?.nick ? `<li>Bytter du til en annen konto enn ${esc(state.gm.fighter.nick)}, blandes de nye kampene inn i den samme kamplisten.</li>` : ''}
       </ol>
       <textarea id="gmCurl" placeholder="curl 'https://gambinomafia.no/api/fightClub/state' …" spellcheck="false"></textarea>
