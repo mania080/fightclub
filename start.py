@@ -143,9 +143,6 @@ def main():
         ip = lan_ip()
         say(f"  Hjemmenettet: http://{ip or '<maskinens-ip>'}:{a.port}")
     say(f"  Data:   {env['DATA_DIR']}")
-    if not tess:
-        say("  Skjermbilder: Tesseract mangler, så innliming av bilder virker ikke.")
-        say(f"                Live-henting fra spillet virker uten. Installere Tesseract: {tesseract_hint()}")
     say("  Stopp:  lukk dette vinduet eller trykk Ctrl+C")
     say("")
 

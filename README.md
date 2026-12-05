@@ -1,6 +1,6 @@
 # Fight club
 
-Statistikk for Fight club i Gambino Mafia. Siden kobles til din egen konto og henter kamper, rating og resten av spillet live. Du kan også lime inn skjermbilder av Fight club.
+Statistikk for Fight club i Gambino Mafia. Siden kobles til din egen konto og henter kamper, rating og resten av spillet live.
 
 Alt kjører på din egen maskin. Ingenting sendes noe annet sted enn til gambinomafia.no.
 
@@ -8,7 +8,7 @@ Alt kjører på din egen maskin. Ingenting sendes noe annet sted enn til gambino
 
 ## Oppsett, steg for steg
 
-Gjør stegene i rekkefølge. Det tar 5–10 minutter første gang.
+Gjør de fire stegene i rekkefølge. Det tar 5–10 minutter første gang.
 
 ### Steg 1: Last ned Fight club
 
@@ -77,14 +77,6 @@ Fight club bruker innloggingen din fra nettleseren for å lese tallene dine. Det
 
 Innloggingen lagres bare i mappen `data/` på din egen maskin. Logger du ut av spillet, slutter hentingen, og du kobler til på nytt på samme måte.
 
-### Steg 5 (valgfritt): Lese skjermbilder
-
-Live-hentingen i steg 4 virker uten dette. Vil du også kunne lime inn skjermbilder, trenger du programmet **Tesseract OCR**. Instruksjoner for hvert system finner du på:
-
-**<https://tesseract-ocr.github.io/tessdoc/Installation.html>**
-
-Start Fight club på nytt etterpå. Skriptet finner Tesseract selv hvis det ligger i PATH eller på standardstedet. Ligger det et annet sted, setter du miljøvariabelen `TESSERACT` til full sti til programfilen.
-
 ---
 
 ## Oppdatere
@@ -114,7 +106,6 @@ python3 start.py --no-browser   ikke åpne nettleseren
 | «Port 8090 er i bruk» | Start med `--port 8091` og åpne `http://localhost:8091` |
 | «Installasjonen feilet» | Første start må ha internett for å laste ned pakkene. Prøv igjen. |
 | «mangler modulen venv» | Installer Python på nytt fra <https://www.python.org/downloads/> |
-| «Tesseract mangler» | Gjelder bare skjermbilder, se steg 5 |
 | Siden henter ikke lenger fra spillet | Du er logget ut av spillet. Koble til på nytt (steg 4). |
 
 Kampene kan lastes ned som regneark fra `http://localhost:8090/api/export.csv`.
@@ -129,11 +120,10 @@ Krever Docker med Compose, se <https://docs.docker.com/get-docker/>.
 docker compose up -d --build
 ```
 
-Åpne `http://<serverens-ip>:8090`. Dataene ligger i `data/` ved siden av `docker-compose.yml`. Tesseract er med i Docker-bildet.
+Åpne `http://<serverens-ip>:8090`. Dataene ligger i `data/` ved siden av `docker-compose.yml`.
 
 | Variabel | Standard | Hva den gjør |
 |---|---|---|
 | `FC_PASSWORD` | tom | Passord for siden (bruk det hvis den skal nås utenfra) |
-| `FC_PLAYER` | kontoen som er koblet til | Spillernavnet ditt, for å skille deg fra motstanderen i skjermbilder |
 | `FC_SEED` | av | `1` legger inn HellFire123s gamle kamper når databasen er tom |
 | `FC_TZ` | `Europe/Oslo` | Tidssone |

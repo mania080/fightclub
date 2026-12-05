@@ -202,16 +202,21 @@
   .pickcard .alts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .pickcard .alt { padding: 6px 10px; border-radius: 6px; background: var(--steel); border: 1px solid var(--line); font-size: 14px; }
   .pickcard .alt.bad { border-color: rgba(215,90,79,.75); }
+  .fcnick { font-size: .85em; }
+  @media (max-width: 520px) { .fcnick { display: none; } }
+  .xl { list-style: none; margin: 0; padding: 0; }
+  .xl li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid #2c3640; font-size: 15px; }
+  .xl li:last-child { border-bottom: 0; }
+  .xl li > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .xl small { color: var(--dim); font-size: 13px; }
+  .me-row { color: var(--gold); font-weight: 600; }
+  .lowwear .bar2 i { background: var(--loss); }
+  .hubid { font: 600 12px/1 ui-monospace, monospace; color: var(--dim); background: var(--steel); padding: 2px 5px; border-radius: 4px; margin-right: 2px; }
+  .pri { font: 600 12px/1 var(--body); padding: 4px 8px; border-radius: 99px; white-space: nowrap; background: var(--steel); color: var(--dim); }
+  .pri1 { background: rgba(215,90,79,.2); color: #ff8a7e; } .pri2 { background: rgba(230,140,60,.2); color: #f2a65a; }
+  .pri3 { background: rgba(212,170,80,.18); color: var(--gold); }
   .glabel { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 12px 0 2px; }
 
-  .drop {
-    display: block; width: 100%; text-align: left; cursor: pointer;
-    border: 2px dashed var(--line); border-radius: 10px; background: var(--steel);
-    padding: 16px 18px; transition: border-color .15s, background .15s;
-  }
-  .drop:hover, .drop.over { border-color: var(--gold); background: var(--plate-2); }
-  .drop strong { display: block; font: 600 22px/1.1 var(--cond); margin-bottom: 4px; }
-  .drop span { color: var(--dim); font-size: 15px; }
   .kbd { font: 600 13px/1 var(--body); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 6px; color: var(--chalk); }
 
   .log { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; position: fixed; right: 18px; bottom: 18px; z-index: 30; width: min(420px, calc(100vw - 36px)); }
@@ -316,10 +321,6 @@
 
   details { background: var(--plate); border-radius: 8px; padding: 4px 16px; }
   summary { cursor: pointer; padding: 10px 0; font-weight: 500; }
-  form.manual { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 6px 0 16px; }
-  form.manual label { display: grid; gap: 4px; font-size: 14px; color: var(--dim); }
-  form.manual input, form.manual select { background: var(--steel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: var(--chalk); }
-  form.manual .full { grid-column: 1 / -1; }
   .seg { display: flex; gap: 8px; }
   .seg label { display: flex; align-items: center; gap: 6px; color: var(--chalk); font-size: 15px; }
   footer { margin-top: 12px; font-size: 14px; color: var(--dim); }
@@ -330,8 +331,8 @@
   @media (max-width: 860px) {
     .cols { display: flex; flex-direction: column; gap: 0; }
     .cols > div { display: contents; }
-    .cols section, .s-manual { width: 100%; }
-    .s-goal { order: 1; } .s-week { order: 1; } .s-today { order: 2; } .s-opps { order: 3; } .s-recent { order: 4; } .s-manual { order: 5; }
+    .cols section { width: 100%; }
+    .s-goal { order: 1; } .s-week { order: 1; } .s-today { order: 2; } .s-opps { order: 3; } .s-recent { order: 4; }
     .top { grid-template-columns: 1fr; }
     .facts { justify-content: flex-start; }
   }
@@ -340,8 +341,7 @@
     .recent time { white-space: nowrap; font-size: 13px; }
     .recent .meth { display: none; }
     .hide-s { display: none; }
-    form.manual { grid-template-columns: 1fr; }
-  }
+    }
   @media (prefers-reduced-motion: reduce) { .fill, .marker { transition: none; } }
 </style>
 </head>
@@ -364,7 +364,7 @@
     <section class="card">
       <div class="ch"><h2>Hva denne nettleseren viser</h2><span>Lagres bare i denne nettleseren</span></div>
       <div class="setgrid" id="setView"></div>
-      <p style="margin:14px 0 0"><button class="btn" type="button" id="resetView">Tilbakestill visningen</button>
+      <p style="margin:14px 0 0"><a class="btn" href="/api/export.csv" style="text-decoration:none">Last ned alle kamper (CSV)</a> <button class="btn" type="button" id="resetView">Tilbakestill visningen</button>
         <span class="muted" style="font-size:14px;margin-left:10px">Du kan også trykke «Tilpass» på oversikten og skjule ting rett der.</span></p>
     </section>
     <section class="card">
@@ -377,7 +377,6 @@
     <div class="ch"><h2>Kom i gang</h2></div>
     <p style="margin:0 0 12px">Koble siden til din egen Gambino Mafia-konto, så hentes kampene, ratingen og resten av spillet live. Innloggingen lagres bare på denne maskinen.</p>
     <a class="btn primary" href="#innstillinger">Koble til kontoen din</a>
-    <span class="muted" style="margin-left:10px;font-size:14px">eller lim inn et skjermbilde av Fight club (Ctrl+V)</span>
   </section>
 
   <div class="editbar" id="editBar" hidden>
@@ -391,6 +390,14 @@
     <section class="card" id="profile" data-sec="profile" hidden></section>
     <section class="card" id="ach" data-sec="ach" hidden></section>
     <section class="card" id="stats" data-sec="stats" hidden></section>
+    <section class="card" id="econ" data-sec="econ" hidden></section>
+    <section class="card" id="season" data-sec="season" hidden></section>
+    <section class="card" id="luck" data-sec="luck" hidden></section>
+    <section class="card" id="gear" data-sec="gear" hidden></section>
+    <section class="card" id="notices" data-sec="notices" hidden></section>
+    <section class="card" id="nFamily" data-sec="nfamily" hidden></section>
+    <section class="card" id="nDiscuss" data-sec="ndiscuss" hidden></section>
+    <section class="card" id="nTest" data-sec="ntest" hidden></section>
     <section class="card pickcard" id="pick" data-sec="pick" hidden></section>
     <header class="top" data-sec="fchead">
     <div class="rating" id="rating">–<small id="league">Henter …</small></div>
@@ -418,7 +425,6 @@
     <section class="card s-recent" data-sec="recent">
         <div class="ch"><h2 id="recentTitle">Siste kamper</h2><span id="recentFilter"></span></div>
         <ul class="recent" id="recent"></ul>
-        <button class="more" id="more" type="button" hidden></button>
       </section>
     <section class="card s-opps" data-sec="opps">
         <div class="ch"><h2>Motstandere</h2><span class="muted">Trykk på en for å se kampene</span></div>
@@ -428,48 +434,9 @@
           <tfoot id="oppsTotal"></tfoot>
         </table>
       </section>
-    <section class="card s-manual" data-sec="tools">
-        <div class="ch"><h2>Legg til kamper</h2></div>
-        <button class="drop" id="drop" type="button">
-          <strong>Lim inn skjermbilde</strong>
-          <span><span class="keys">Trykk <span class="kbd">Ctrl</span> + <span class="kbd">V</span> hvor som helst på siden, dra inn et bilde, eller trykk her for å velge.</span><span class="touch">Trykk her og velg et skjermbilde.</span> Både resultatvinduet og Historikk-siden kan leses.</span>
-        </button>
-        <input type="file" id="file" accept="image/*" multiple hidden>
-        <p class="muted" style="font-size:14px;margin:12px 0">Kampene hentes også automatisk fra spillet. Tilkoblingen styrer du under <a href="#innstillinger" style="color:var(--gold)">Innstillinger</a>.</p>
-        <details id="manualBox">
-          <summary>Legg til kamp manuelt</summary>
-          <form class="manual" id="manual">
-            <label class="full">Motstander
-              <input name="opponent" list="names" required autocomplete="off">
-            </label>
-            <div class="full seg" role="radiogroup" aria-label="Resultat">
-              <label><input type="radio" name="result" value="Seier" required> Seier</label>
-              <label><input type="radio" name="result" value="Tap"> Tap</label>
-            </div>
-            <label>Metode
-              <select name="method"><option>KO</option><option>Poeng</option><option>Submission</option></select>
-            </label>
-            <label>Rating (+/−)
-              <input name="rating" inputmode="numeric" placeholder="f.eks. 13">
-            </label>
-            <label>Sats (€)
-              <input name="stake" inputmode="numeric">
-            </label>
-            <label>Rating etter kampen
-              <input name="rating_after" inputmode="numeric" placeholder="valgfritt">
-            </label>
-            <label class="full">Tidspunkt
-              <input name="ts" type="datetime-local">
-            </label>
-            <div class="full"><button class="btn primary" type="submit">Lagre kamp</button></div>
-          </form>
-        </details>
-        <footer><a href="/api/export.csv">Last ned alle kamper som CSV</a></footer>
-      </section>
 </div>
   <div class="hiddenbar" id="hiddenBar" hidden></div>
   <ul class="log" id="log" aria-live="polite"></ul>
-  <datalist id="names"></datalist>
 </main>
 
 <script>
@@ -484,7 +451,9 @@ const methodText = m => ({KO: 'KO', Poeng: 'på poeng', Submission: 'submission'
 let state = null;
 let lastProfSig = '';
 let sort = {key: 'pct', dir: -1};
-let showAll = false, oppFilter = null;
+let oppFilter = null;
+let recentN = Number(localStorage.getItem('recentN') ?? 20);   // 0 = alle
+const RECENT_OPTS = [10, 20, 30, 50, 100, 0];
 
 const COLS = [
   {key: 'name', label: 'Motstander'},
@@ -508,7 +477,7 @@ function render(s) {
   // toppen
   const r = s.rating;
   $('rating').firstChild.nodeValue = r ?? '–';
-  $('league').textContent = r == null ? (s.gm?.connected ? 'Henter fra spillet …' : 'Koble til spillet under Innstillinger, eller lim inn et resultatvindu')
+  $('league').textContent = r == null ? (s.gm?.connected ? 'Henter fra spillet …' : 'Koble til spillet under Innstillinger')
     : s.next_league ? `${s.league}, ${s.next_league.needed} til ${s.next_league.name}` : 'Mester';
   $('today').innerHTML = `<span class="win">${s.today.wins}</span>–<span class="loss">${s.today.losses}</span>`;
   $('streak').textContent = Math.abs(s.streak) || '–';
@@ -529,7 +498,8 @@ function render(s) {
   renderChart();
   renderWeek();
   applySections();
-  const nick = s.gm?.fighter?.nick; $('who').textContent = nick ? '· ' + nick : '';
+  const gmUser = s.gm?.game?.profile?.user?.name, fcNick = s.gm?.fighter?.nick;
+  $('who').innerHTML = (gmUser ? '· ' + esc(gmUser) : '') + (fcNick && fcNick !== gmUser ? ` <span class="fcnick" title="Navnet ditt i Fight club">· FC: ${esc(fcNick)}</span>` : '');
   const g = s.gm;
   $('liveTxt').innerHTML = !g || !g.connected ? 'ikke koblet til spillet' : g.paused ? '<span class="loss">synk stoppet</span>'
     : g.live === 'live' ? '<b class="win">● LIVE</b> fra gambinomafia.no' : 'kobler til spillet …';
@@ -549,22 +519,19 @@ function render(s) {
   if (document.activeElement?.id !== 'gmCurl') renderGm(s.gm);
   if (location.hash === '#innstillinger') { renderAccount(); renderAlerts(); }
 
-  $('names').innerHTML = s.names.map(n => `<option value="${esc(n)}">`).join('');
 }
 
 function renderRecent() {
   const all = oppFilter ? state.recent.filter(f => f.opponent === oppFilter) : state.recent;
-  const list = showAll ? all : all.slice(0, 30);
+  const list = oppFilter || !recentN ? all : all.slice(0, recentN);
   if (oppFilter) {
     const w = all.filter(f => f.result === 'Seier').length;
     $('recentTitle').textContent = `Mot ${oppFilter}`;
     $('recentFilter').innerHTML = `<span class="muted">${w}–${all.length - w}, ${pct(all.length ? w / all.length : null)}</span> <button class="chip" id="clearFilter" type="button">Vis alle motstandere ×</button>`;
   } else {
-    $('recentTitle').textContent = showAll ? 'Alle kamper' : 'Siste kamper';
-    $('recentFilter').innerHTML = '';
+    $('recentTitle').textContent = 'Siste kamper';
+    $('recentFilter').innerHTML = `<span class="seg-btns" role="group" aria-label="Antall kamper">${RECENT_OPTS.map(n => `<button type="button" data-rn="${n}" aria-pressed="${recentN === n}">${n || 'Alle'}</button>`).join('')}</span>`;
   }
-  $('more').hidden = all.length <= 30;
-  $('more').textContent = showAll ? 'Vis bare de siste 30' : `Vis alle ${all.length} kamper`;
   $('recent').innerHTML = list.map(f => `<li>
       <time>${fmtTs(f.ts)}</time>
       <span>${esc(f.opponent)}</span>
@@ -613,14 +580,14 @@ $('opps').addEventListener('click', e => {
   const tr = e.target.closest('tr[data-name]'); if (!tr) return;
   const n = tr.dataset.name;
   oppFilter = oppFilter === n ? null : n;
-  showAll = !!oppFilter;
   renderTable(); renderRecent();
   if (oppFilter) document.querySelector('.s-recent').scrollIntoView({behavior: 'smooth', block: 'start'});
 });
-$('more').addEventListener('click', () => { showAll = !showAll; renderRecent(); });
 $('recentFilter').addEventListener('click', e => {
+  const rn = e.target.closest('[data-rn]');
+  if (rn) { recentN = Number(rn.dataset.rn); localStorage.setItem('recentN', recentN); return renderRecent(); }
   if (!e.target.closest('#clearFilter')) return;
-  oppFilter = null; showAll = false; renderTable(); renderRecent();
+  oppFilter = null; renderTable(); renderRecent();
 });
 
 $('thead').addEventListener('click', e => {
@@ -996,7 +963,7 @@ $('goal').addEventListener('click', e => {
   if (b) { goalOpt[b.dataset.go] = /^\d+$/.test(b.dataset.v) ? Number(b.dataset.v) : b.dataset.v;
     localStorage.setItem('goalOpt', JSON.stringify(goalOpt)); renderPick(); if (gameG) renderGame(gameG); return renderGoal(); }
   const li = e.target.closest('li[data-name]');
-  if (li) { oppFilter = li.dataset.name; showAll = true; renderTable(); renderRecent();
+  if (li) { oppFilter = li.dataset.name; renderTable(); renderRecent();
     document.querySelector('.s-recent').scrollIntoView({behavior: 'smooth', block: 'start'}); }
 });
 
@@ -1023,79 +990,12 @@ $('log').addEventListener('click', async e => {
   } catch (err) { alert(err.message); }
 });
 
-async function upload(file) {
-  const li = logItem('', 'Leser bildet …');
-  try {
-    const j = await api('/api/upload', {method: 'POST', headers: {'Content-Type': file.type || 'image/png'}, body: file});
-    render(j.state);
-    li.remove();
-    if (j.status === 'added') {
-      const f = j.fight, w = f.result === 'Seier';
-      logItem(w ? 'ok-win' : 'ok-loss',
-        `<strong class="${w ? 'win' : 'loss'}">${w ? 'Seier' : 'Tap'}</strong> mot ${esc(f.opponent)} ${methodText(f.method)}, ${sign(f.rating)} i rating`, j.batch);
-    } else if (j.status === 'duplicate') {
-      logItem('warn', `Kampen mot ${esc(j.fight.opponent)} er allerede registrert.`);
-    } else if (j.status === 'history') {
-      const parts = [`${j.added} nye`];
-      if (j.updated) parts.push(`${j.updated} oppdatert med nøyaktig tid`);
-      parts.push(`${j.duplicate} fantes fra før`);
-      logItem(j.added ? 'ok-win' : 'warn', `Historikk lest: ${parts.join(', ')}.`, j.added ? j.batch : null);
-    } else if (j.status === 'incomplete') {
-      logItem('warn', 'Fant ikke alt i bildet. Sjekk feltene under og trykk «Lagre kamp».');
-      prefill(j.parsed);
-    } else {
-      logItem('warn', 'Fant ingen kamp i bildet. Bruk et skjermbilde av resultatvinduet eller Historikk-siden.');
-    }
-  } catch (err) {
-    li.className = 'warn';
-    li.innerHTML = `<p>${esc(err.message)}</p>`;
-  }
-}
-
-async function handleFiles(files) {
-  for (const f of files) if (f.type.startsWith('image/')) await upload(f);
-}
-
-document.addEventListener('paste', e => {
-  const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
-  if (files.length) { e.preventDefault(); handleFiles(files); }
-});
-$('drop').addEventListener('click', () => $('file').click());
-$('file').addEventListener('change', e => { handleFiles([...e.target.files]); e.target.value = ''; });
-['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); $('drop').classList.add('over'); }));
-['dragleave', 'drop'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); if (t === 'drop' || !e.relatedTarget) $('drop').classList.remove('over'); }));
-document.addEventListener('drop', e => handleFiles([...(e.dataTransfer?.files || [])]));
-
 // ---------- slett ----------
 $('recent').addEventListener('click', async e => {
   const b = e.target.closest('.del'); if (!b) return;
   if (!confirm('Slette denne kampen?')) return;
   try { render((await api('/api/fights/' + b.dataset.id, {method: 'DELETE'})).state); }
   catch (err) { alert(err.message); }
-});
-
-// ---------- manuell ----------
-function localNow() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
-function prefill(p) {
-  const f = $('manual'); $('manualBox').open = true;
-  f.opponent.value = p.opponent || '';
-  f.querySelectorAll('[name=result]').forEach(r => r.checked = r.value === p.result);
-  if (p.method) f.method.value = p.method;
-  f.rating.value = p.rating ?? ''; f.stake.value = p.stake ?? ''; f.rating_after.value = p.rating_after ?? '';
-  f.ts.value = localNow();
-  (p.opponent ? f.rating : f.opponent).focus();
-}
-$('manualBox').addEventListener('toggle', () => { if ($('manualBox').open && !$('manual').ts.value) $('manual').ts.value = localNow(); });
-$('manual').addEventListener('submit', async e => {
-  e.preventDefault();
-  const data = Object.fromEntries(new FormData(e.target));
-  try {
-    const j = await api('/api/fights', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
-    render(j.state);
-    const w = data.result === 'Seier';
-    logItem(w ? 'ok-win' : 'ok-loss', `<strong class="${w ? 'win' : 'loss'}">${data.result}</strong> mot ${esc(data.opponent)} lagret.`, j.batch);
-    e.target.reset(); $('manualBox').open = false;
-  } catch (err) { alert(err.message); }
 });
 
 api('/api/state').then(render).catch(err => { $('league').textContent = err.message; });
@@ -1264,6 +1164,7 @@ const ago = t => { if (!t) return ''; const m = Math.floor((Date.now() / 1000 - 
   return m < 1 ? 'nå' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} t ${m % 60} min`; };
 function renderGame(g) {
   gameG = g || null;
+  renderExtra(g);
   if (g && g.timers && g.timers.items && Date.now() / 1000 - g.timers.fetched < 20) {
     let ch = false;
     for (const it of g.timers.items) if (it.sec != null && TIMER_KEYS[it.label] && it.sec > (cdSeen[it.label] || 0) && it.sec < 1800) { cdSeen[it.label] = it.sec; ch = true; }
@@ -1287,6 +1188,11 @@ function renderGame(g) {
     const dur = t ? ` · ${ago(t) === 'nå' ? 'akkurat nå' : 'i ' + ago(t)}` : '';
     alerts.unshift(`<span class="galert bad" title="${c.text ? esc(c.text) : ''}"><b>${head}</b>${dur}${c.text ? `<br><small>${esc(c.text)}</small>` : ''}${c.error ? `<br><small>${esc(c.error)}</small>` : ''}</span>`);
   }
+  if (g.shot_at && Date.now() / 1000 - g.shot_at < 600) {
+    alerts.unshift(`<span class="galert bad">Noen skjøt på deg! (${ago(g.shot_at) === 'nå' ? 'nå nettopp' : ago(g.shot_at) + ' siden'})</span>`);
+    if (alertOn('shot')) notifyOnce('shot-' + g.shot_at, 'Gambino Mafia', 'Noen skjøt på deg!', 'fight');
+  }
+  for (const x of liveItems(g).filter(x => x.at)) alerts.push(hk('live:' + x.k, `<span class="galert">${esc(x.txt)}</span>`));
   if (g.companyPayout) alerts.push('<span class="galert">Firma: utbetaling klar!</span>');
   if (g.pokerResult) alerts.push('<span class="galert">5-korts poker: resultat!</span>');
   if (g.airRaidMessage) alerts.push(`<span class="galert bad">Flyangrep${g.airRaidMessageText ? ': ' + esc(String(g.airRaidMessageText).replace(/<[^>]+>/g, '')) : ''}</span>`);
@@ -1324,6 +1230,164 @@ function renderGame(g) {
     ${alerts.length ? `<div class="galerts">${alerts.join('')}</div>` : ''}`;
 }
 setInterval(() => { if (gameG && !document.hidden) renderGame(gameG); }, 15000);
+// ---------- Mer fra spillet: eiendeler, sesong, lotto/poker/stemmer, utstyr (hentes fra vanlige spillersider) ----------
+const dhm = sec => { sec = Math.max(0, Math.round(sec)); const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d} d ${h} t` : h ? `${h} t ${m} min` : mmss(sec); };
+const cd = (at) => `<b data-cd="${at}">${dhm(at - Date.now() / 1000)}</b>`;   // nedtelling til et tidspunkt (sek)
+setInterval(() => document.querySelectorAll('[data-cd]').forEach(el => { const l = Number(el.dataset.cd) - Date.now() / 1000; el.textContent = l > 0 ? dhm(l) : 'nå'; }), 1000);
+const fetchedTxt = x => x && x.fetched ? `oppdatert ${ago(x.fetched) === 'nå' ? 'nå' : ago(x.fetched) + ' siden'}` : '';
+// Felt fra live-strømmen utover penger/handlinger. Alt kontoen får, også crew-felt. Ukjente felt vises med navnet sitt.
+const LIVE_LABELS = {newPmCount: ['Nye meldinger', 'count'], newLogCount: ['Nytt i loggen', 'count'], newPMSound: 'Ny melding', systemMessagesSound: 'Systemmelding',
+  newPHPErrorNotice: 'Ny PHP-feil', newTrelloTaskNotice: 'Ny sak i GM Hub', supportSound: 'Ny supportsak', mailSupportSound: 'Ny e-post til support',
+  newsDraftSound: 'Nytt nyhetsutkast', newsDraftEditedSound: 'Nyhetsutkast endret', newsDraftApprovedSound: 'Nyhetsutkast godkjent',
+  newsDraftCommentSound: 'Ny kommentar på nyhetsutkast', airRaidSound: 'Flyalarm', newShotSound: null};
+const BADGE_LABELS = {trello_hub: 'GM Hub Kanban', user_online: null};
+const PING_SEC = 600;
+function liveItems(g) {
+  const out = [], live = g?.live || {}, pings = g?.pings || {}, now = Date.now() / 1000;
+  for (const [k, v] of Object.entries(live)) {
+    const lab = LIVE_LABELS[k];
+    if (lab === null) continue;
+    if (Array.isArray(lab) || (typeof v === 'number' && !lab)) { if (v) out.push({k, txt: `${Array.isArray(lab) ? lab[0] : k}: ${nf.format(v)}`}); continue; }
+    const at = pings[k];
+    if (v === true || (at && now - at < PING_SEC)) out.push({k, txt: lab || k, at});
+    else if (typeof v === 'string' && v) out.push({k, txt: `${lab || k}: ${v}`});
+  }
+  for (const [k, v] of Object.entries(g?.profile?.side?.badges || {})) if (BADGE_LABELS[k] !== null && v) out.push({k: 'b:' + k, txt: `${BADGE_LABELS[k] || k}: ${v}`});
+  return out;
+}
+// GM Hub-saker (Klar til test / Til diskusjon): nummer, prioritet, miljø, sjekkliste, kommentarer. Antall og sortering per kort.
+const hubOpt = cat => ({n: Number(localStorage.getItem('hubN_' + cat) ?? 10), sort: localStorage.getItem('hubSort_' + cat) || 'pri'});
+const PRI_TXT = {1: 'Pri 1', 2: 'Pri 2', 3: 'Pri 3', 4: 'Pri 4', 5: 'Pri 5'};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-hubn],[data-hubsort]'); if (!b) return;
+  if (b.dataset.hubn != null) localStorage.setItem('hubN_' + b.dataset.cat, b.dataset.hubn);
+  else localStorage.setItem('hubSort_' + b.dataset.cat, b.dataset.hubsort);
+  extraSig = ''; renderExtra(gameG);
+});
+function hubCard(id, cat, h2, data, notes) {
+  const el = $(id), cards = data.cards || [];
+  el.hidden = !cards.length;
+  if (el.hidden) return;
+  const o = hubOpt(cat);
+  const priOf = c => c.priority ?? (/^Pri (\d)/.exec(c.listName || '') || [])[1] ?? 9;
+  const sorted = [...cards].sort(o.sort === 'pri' ? (a, b) => priOf(a) - priOf(b) || String(b.dateLastActivity).localeCompare(String(a.dateLastActivity))
+    : (a, b) => String(b.dateLastActivity).localeCompare(String(a.dateLastActivity)));
+  const main = sorted.filter(c => !c.isBacklog), back = sorted.filter(c => c.isBacklog);
+  const cut = xs => o.n ? xs.slice(0, o.n) : xs;
+  const counts = {}; cards.forEach(c => { const p = priOf(c); if (p !== 9) counts[p] = (counts[p] || 0) + 1; });
+  const row = c => {
+    const p = priOf(c), bits = [];
+    if (c.envLabel) bits.push(esc(c.envLabel));
+    if (c.listName && cat === 'discuss' && !/^Pri \d/.test(c.listName)) bits.push(esc(c.listName));
+    if (c.checkItemsTotal) bits.push(`✓ ${c.checkItemsDone || 0}/${c.checkItemsTotal}`);
+    if (c.commentsCount) bits.push(`💬 ${c.commentsCount}${c.unreadCommentCount ? ` <b class="win">(${c.unreadCommentCount} ny${c.unreadCommentCount > 1 ? 'e' : ''})</b>` : ''}`);
+    if (c.unreadMentionCount) bits.push(`<b class="win">@ ${c.unreadMentionCount}</b>`);
+    if (c.testWaitDays) bits.push(`venter ${c.testWaitDays} d`);
+    if (c.dueLabelShort) bits.push(`frist ${esc(c.dueLabelShort)}`);
+    if (c.votes) bits.push(`👍 ${c.votes}`);
+    return `<li><span><code class="hubid">${esc(c.shortGmId || '')}</code> ${esc(c.name)}<br><small>${bits.join(' · ')}${c.labels && c.labels.length ? ` · ${c.labels.map(esc).join(', ')}` : ''}</small></span>
+      <span>${p !== 9 ? `<span class="pri pri${p}" title="${esc(c.priorityTitle || '')}">${PRI_TXT[p] || 'Pri ' + p}</span>` : ''}</span></li>`;
+  };
+  const title = (notes[0] && notes[0].title.replace(/^💬\s*/, '')) || `${cards.length} saker`;
+  el.innerHTML = `<div class="ch"><h2>${h2}</h2><span>${Object.keys(counts).sort().map(p => `${counts[p]} i Pri ${p}`).join(' · ')}</span></div>
+    <p style="margin:0 0 8px;font:600 20px/1.2 var(--cond)">${esc(title)}</p>
+    <div class="gopts" style="margin:0 0 6px">
+      <span class="seg-btns">${[['pri', 'Prioritet'], ['new', 'Sist endret']].map(([v, l]) => `<button type="button" data-cat="${cat}" data-hubsort="${v}" aria-pressed="${o.sort === v}">${l}</button>`).join('')}</span>
+      <span class="seg-btns">${[5, 10, 20, 0].map(n => `<button type="button" data-cat="${cat}" data-hubn="${n}" aria-pressed="${o.n === n}">${n || 'Alle'}</button>`).join('')}</span>
+    </div>
+    ${main.length ? `<ul class="xl">${cut(main).map(row).join('')}</ul>` : ''}
+    ${o.n && main.length > o.n ? `<p class="muted-s" style="margin:6px 0 0">${main.length - o.n} til, velg «Alle» for å se dem.</p>` : ''}
+    ${back.length ? `<p class="glabel" style="margin:12px 0 4px">Fra backlog</p><ul class="xl">${cut(back).map(row).join('')}</ul>` : ''}`;
+}
+let extraSig = '';
+function renderExtra(g) {
+  const ex = (g && g.extra) || {}, side = g?.profile?.side || {}, me = state?.gm?.game?.profile?.user?.name;
+  const sig = JSON.stringify([ex, side, g?.live, g?.pings, me, editing, [...gHide], Math.floor(Date.now() / 60000)]);
+  if (sig === extraSig) return; extraSig = sig;
+  // Eiendeler og inntekt
+  const fi = ex.firma, as = ex.assets, bu = ex.bullets;
+  $('econ').hidden = !fi && !as && !bu;
+  if (!$('econ').hidden) {
+    const items = (as?.items || []).filter(x => !/^Firma/.test(x.type));
+    const plant = items.filter(x => /plantasje/i.test(x.type)), other = items.filter(x => !/plantasje/i.test(x.type));
+    const plantSum = plant.reduce((t, x) => t + (Number(String(x.detail).replace(/\D/g, '')) || 0), 0);
+    $('econ').innerHTML = `<div class="ch"><h2>Eiendeler og inntekt</h2><span>${fetchedTxt(fi || as)}</span></div>
+      ${fi ? hk('x:firma', `<div class="prow"><p class="glabel" style="margin:0 0 4px">Firma</p><ul class="xl">${fi.owned.map(r => `<li><span>${r.count} × ${esc(r.name)}<br><small>${esc(r.per)} per stk</small></span><span>${r.next != null ? `neste om ${cd(fi.fetched + r.next)}` : ''}</span></li>`).join('') || '<li class="muted">Du eier ingen firma.</li>'}</ul>
+        ${fi.pant ? `<small class="muted-s">${esc(fi.pant)}</small>` : ''}</div>`) : ''}
+      ${plant.length ? hk('x:plant', `<div class="prow"><p class="glabel" style="margin:0 0 4px">Narkoplantasjer · profitt ${money(plantSum)}</p><ul class="xl">${plant.map(x => `<li><span>${esc(x.type.replace(/plantasje$/i, ''))} <small>${esc(x.city)}</small></span><span>${esc(String(x.detail).replace(/^Profitt:\s*/, ''))}</span></li>`).join('')}</ul></div>`) : ''}
+      ${other.length ? hk('x:assets', `<div class="prow"><p class="glabel" style="margin:0 0 4px">Andre eiendeler</p><ul class="xl">${other.map(x => `<li><span>${esc(x.type)} <small>${esc(x.city)}</small></span><span>${esc(x.detail)}</span></li>`).join('')}</ul></div>`) : ''}
+      ${bu ? hk('x:bullets', `<div class="kv"><div><b>${bu.available == null ? '–' : nf.format(bu.available)}</b><small>kuler til salgs i ${esc(g.city || 'byen')}${bu.owner ? ' · ' + esc(bu.owner) : ''}</small></div><div><b>${bu.price ? money(bu.price) : '–'}</b><small>per kule</small></div></div>`) : ''}`;
+  }
+  // Sesong
+  const se = ex.season;
+  $('season').hidden = !se;
+  if (se) {
+    $('season').innerHTML = `<div class="ch"><h2>Sesong ${esc(se.no)}</h2><span>${se.end ? `slutter om ${cd(se.end)}` : esc(se.dates)}</span></div>
+      ${hk('x:stop', `<p class="glabel" style="margin:0 0 4px">Sammenlagt</p><ul class="xl">${se.top.map(t => `<li class="${t.name === me ? 'me-row' : ''}"><span>${t.pos}. ${esc(t.name)}</span><span>${esc(t.score)} poeng</span></li>`).join('')}</ul>`)}
+      ${hk('x:scats', `<p class="glabel" style="margin:12px 0 4px">Din plassering</p><ul class="xl">${se.cats.map(c => `<li><span>${esc(c.name)}<br><small>${esc(c.stat || '–')}${c.leader && c.leader.name !== me ? ` · leder: ${esc(c.leader.name)} ${esc(c.leader.stat)}` : ''}</small></span><span><b class="${c.place === '1' ? 'win' : ''}" style="font:600 20px/1 var(--cond)">#${esc(c.place || '–')}</b></span></li>`).join('')}</ul>`)}`;
+  }
+  // Lotto, poker og stemmer
+  const lo = ex.lotto, pk = ex.poker, vo = ex.vote;
+  $('luck').hidden = !lo && !pk && !vo && side.votes == null;
+  if (!$('luck').hidden) {
+    const votes = vo ? [vo.done, vo.total] : side.votes;
+    $('luck').innerHTML = `<div class="ch"><h2>Lotto, poker og stemmer</h2><span>${fetchedTxt(lo || pk)}</span></div>
+      <div class="kv">
+        ${lo ? hk('x:draw', `<div>${lo.next != null ? cd(lo.fetched + lo.next) : '<b>–</b>'}<small>til neste lottotrekning</small></div>`) : ''}
+        ${lo ? hk('x:tickets', `<div><b>${nf.format(lo.tickets)}</b><small>dine lodd${lo.ticket ? ' · ' + money(lo.ticket) + ' per lodd' : ''}</small></div>`) : ''}
+        ${lo && lo.first ? hk('x:first', `<div><b>${money(lo.first)}</b><small>førstepremie</small></div>`) : ''}
+        ${lo && lo.pot ? hk('x:pot', `<div><b>${money(lo.pot)}</b><small>Eurojackpot-pott</small></div>`) : ''}
+        ${pk ? hk('x:poker', `<div><b class="${pk.balance > 0 ? 'win' : pk.balance < 0 ? 'loss' : ''}">${pk.balance > 0 ? '+' : ''}${money(pk.balance)}</b><small>5-korts poker totalt · ${nf.format(pk.played || 0)} spill</small></div>`) : ''}
+        ${votes ? hk('x:votes', `<div><b class="${votes[0] >= votes[1] ? 'win' : ''}">${votes[0]} / ${votes[1]}</b><small>stemt i dag${vo && vo.streak != null ? ' · ' + vo.streak + ' fulle runder på rad' : ''}</small></div>`) : ''}
+        ${side.holdem != null ? hk('x:holdem', `<div><b>${side.holdem}</b><small>spiller Texas Hold'em nå</small></div>`) : ''}
+      </div>`;
+  }
+  // Varsler fra spillet: varselboksene i høyremenyen + live-felt (alt kontoen får se)
+  const allN = side.notices || [], nts = allN.filter(n => !n.cat || n.cat === 'other'), li = liveItems(g);
+  const ncard = (id, cat, h2, empty) => {
+    const ns = allN.filter(n => n.cat === cat), el = $(id);
+    el.hidden = !ns.length && !empty;
+    if (el.hidden) return;
+    const cnt = ns.map(n => (n.title.match(/\d+/) || [])[0]).filter(Boolean).join(' + ');
+    const items = ns.flatMap(n => n.items || []), main = items.filter(i => !i.backlog), back = items.filter(i => i.backlog);
+    const list = xs => `<ul class="xl">${xs.map(i => `<li><span>${esc(i.t)}</span></li>`).join('')}</ul>`;
+    el.innerHTML = `<div class="ch"><h2>${h2}</h2><span>${ns.flatMap(n => n.sub).map(esc).join(' · ')}</span></div>
+      ${ns.length ? ns.map(n => `<p style="margin:0 0 8px;font:600 20px/1.2 var(--cond)">${esc(n.title.replace(/^💬\s*/, ''))}</p>`).join('') : `<p class="muted" style="margin:0">${empty}</p>`}
+      ${main.length ? list(main) : ''}
+      ${back.length ? `<p class="glabel" style="margin:12px 0 4px">Fra backlog</p>${list(back)}` : ''}
+      ${cat === 'test' && ns.some(n => /(\d+)/.test(n.title) && Number(n.title.match(/(\d+)/)[1]) > main.length) && main.length ? `<p class="muted-s" style="margin:8px 0 0">Spillet viser bare de ${main.length} første sakene her.</p>` : ''}
+      ${cat === 'family' && g?.profile?.family?.['Medlem av'] ? `<p class="muted-s" style="margin:8px 0 0">${esc(g.profile.family['Medlem av'])} · ${esc(g.profile.family['Stilling'] || '')}${g.profile.family['Medlemmer (a/tot)'] ? ' · ' + esc(g.profile.family['Medlemmer (a/tot)']) + ' medlemmer' : ''}</p>` : ''}`;
+  };
+  ncard('nFamily', 'family', 'Familie', null);
+  if (ex.hubdiscuss) hubCard('nDiscuss', 'discuss', 'Til diskusjon', ex.hubdiscuss, allN.filter(n => n.cat === 'discuss'));
+  else ncard('nDiscuss', 'discuss', 'Til diskusjon', null);
+  if (ex.hubtest) hubCard('nTest', 'test', 'Klar til test', ex.hubtest, allN.filter(n => n.cat === 'test'));
+  else ncard('nTest', 'test', 'Klar til test', null);
+  $('notices').hidden = !nts.length && !li.length;
+  if (!$('notices').hidden) {
+    $('notices').innerHTML = `<div class="ch"><h2>Varsler fra spillet</h2><span>${nts.length + li.length} nå</span></div>
+      ${li.length ? `<div class="gacts" style="margin:0 0 10px">${li.map(x => hk('live:' + x.k, `<span class="gact on">${esc(x.txt)}${x.at ? `<b class="muted">${ago(x.at) === 'nå' ? 'nå' : ago(x.at) + ' siden'}</b>` : ''}</span>`)).join('')}</div>` : ''}
+      <ul class="alist">${nts.map(n => hk('n:' + n.title.replace(/\d+/g, '#'), `<li><div class="t"><span><b>${esc(n.title)}</b></span><span class="muted-s">${esc(n.sub.join(' · '))}</span></div>
+        ${n.items.length ? `<ul class="xl" style="margin-top:4px">${n.items.map(i => `<li><span><small>• ${esc(i)}</small></span></li>`).join('')}</ul>` : ''}</li>`)).join('')}</ul>`;
+  }
+  // Utstyr og status
+  $('gear').hidden = !side.weapon && !side.defence && side.streak == null;
+  if (!$('gear').hidden) {
+    const wear = side.weapon && parseFloat((side.weapon.info.match(/([\d.,]+)\s*%/) || [])[1]?.replace(',', '.'));
+    const sec = side.residence && (side.residence.info.match(/(\d+)\s*%/) || [])[1];
+    const extraB = side.defence && (side.defence.info.match(/([\d ]+) ekstra kuler/) || [])[1];
+    $('gear').innerHTML = `<div class="ch"><h2>Utstyr og status</h2></div>
+      ${side.weapon ? hk('x:weapon', `<div class="prow"><div class="t"><b>${esc(side.weapon.name)}</b><small>våpen${wear != null && !isNaN(wear) ? ` · tilstand ${wear.toFixed(1).replace('.', ',')} %` : ''}</small></div>${wear != null && !isNaN(wear) ? `<div class="${wear < 25 ? 'lowwear' : ''}">${bar(wear)}</div>` : ''}</div>`) : ''}
+      <div class="kv">
+        ${side.defence ? hk('x:defence', `<div><b>${esc(side.defence.name)}</b><small>forsvar${extraB ? ' · ' + esc(extraB.trim()) + ' ekstra kuler for å ta deg' : ''}</small></div>`) : ''}
+        ${side.residence ? hk('x:residence', `<div><b>${esc(side.residence.name)}</b><small>bosted${sec ? ' · ' + sec + ' % innbruddssikring' : ''}</small></div>`) : ''}
+        ${side.streak != null ? hk('x:streak', `<div><b>${side.streak} 🔥</b><small>dager innlogget på rad</small></div>`) : ''}
+        ${side.online != null ? hk('x:online', `<div><b>${side.online}</b><small>brukere pålogget</small></div>`) : ''}
+      </div>`;
+  }
+}
+
 // ---------- Tilpass rett på siden: skjul/fell sammen kort, skru av enkelttall ----------
 let editing = false;
 let collapsed = new Set(JSON.parse(localStorage.getItem('gmCollapsed') || '[]'));
@@ -1334,7 +1398,7 @@ function hk(key, html) {
   if (!shown(key) && !editing) return '';
   return html.replace(/^(\s*<\w+)/, `$1 data-hk="${esc(key)}"${shown(key) ? '' : ' data-hid="1"'}`).replace(/data-hid="1"( class=")?/, (m, c) => c ? 'class="hid ' : 'class="hid"');
 }
-const CARD_KIND = {now: ['game', 'Spillet'], profile: ['game', 'Spillet'], ach: ['game', 'Spillet'], stats: ['game', 'Spillet']};
+const CARD_KIND = Object.fromEntries(['now', 'profile', 'ach', 'stats', 'econ', 'season', 'luck', 'gear', 'notices', 'nfamily', 'ndiscuss', 'ntest'].map(k => [k, ['game', 'Spillet']]));
 function decorateCards() {
   document.querySelectorAll('.card[data-sec]').forEach(card => {
     const k = card.dataset.sec, head = card.querySelector(':scope > .ch');
@@ -1361,8 +1425,8 @@ function decorateCards() {
 // ---------- Brettet: kortene i én rekkefølge, brede over hele siden, smale fordelt i to balanserte kolonner ----------
 // Smale kort som står etter hverandre deles på to kolonner (hvert kort i den korteste kolonnen), så det ikke blir tomrom.
 // Står et smalt kort alene, går det over hele bredden. Lagres per nettleser i gmBoard {order, size}.
-const BOARD_DEF = [['now', 'wide'], ['profile', 'half'], ['ach', 'half'], ['stats', 'wide'], ['pick', 'wide'], ['fchead', 'wide'], ['chart', 'wide'],
-  ['goal', 'half'], ['week', 'half'], ['today', 'half'], ['recent', 'half'], ['opps', 'half'], ['tools', 'half']];
+const BOARD_DEF = [['now', 'wide'], ['profile', 'half'], ['ach', 'half'], ['stats', 'wide'], ['econ', 'half'], ['season', 'half'], ['luck', 'half'], ['gear', 'half'], ['notices', 'half'], ['nfamily', 'half'], ['ndiscuss', 'half'], ['ntest', 'half'], ['pick', 'wide'], ['fchead', 'wide'], ['chart', 'wide'],
+  ['goal', 'half'], ['week', 'half'], ['today', 'half'], ['recent', 'half'], ['opps', 'half']];
 const FIXED_WIDE = new Set(['fchead']);
 function loadBoard() {
   let b = null; try { b = JSON.parse(localStorage.getItem('gmBoard') || 'null'); } catch {}
@@ -1496,9 +1560,9 @@ $('editBtn').addEventListener('click', () => { if (location.hash === '#innstilli
 $('editDone').addEventListener('click', () => setEditing(false));
 const PRESETS = {
   all: [],
-  compact: ['sec:profile', 'sec:ach', 'sec:stats', 'sec:chart', 'sec:week', 'sec:today', 'sec:opps', 'sec:tools', 'bank', 'bullets', 'points', 'Daglig oppdrag', 'Lotto', 'Sykehus'],
-  fc: ['sec:now', 'sec:profile', 'sec:ach', 'sec:stats'],
-  game: ['sec:fchead', 'sec:chart', 'sec:goal', 'sec:week', 'sec:today', 'sec:recent', 'sec:opps', 'sec:tools'],
+  compact: ['sec:profile', 'sec:ach', 'sec:stats', 'sec:econ', 'sec:season', 'sec:luck', 'sec:gear', 'sec:notices', 'sec:nfamily', 'sec:ndiscuss', 'sec:ntest', 'sec:chart', 'sec:week', 'sec:today', 'sec:opps', 'bank', 'bullets', 'points', 'Daglig oppdrag', 'Lotto', 'Sykehus'],
+  fc: ['sec:now', 'sec:profile', 'sec:ach', 'sec:stats', 'sec:econ', 'sec:season', 'sec:luck', 'sec:gear', 'sec:notices', 'sec:nfamily', 'sec:ndiscuss', 'sec:ntest'],
+  game: ['sec:fchead', 'sec:chart', 'sec:goal', 'sec:week', 'sec:today', 'sec:recent', 'sec:opps'],
 };
 document.addEventListener('click', e => {
   const t = e.target;
@@ -1523,8 +1587,8 @@ document.addEventListener('click', e => {
 });
 
 // ---------- Tilpass: hva som vises på hele siden (lagres i nettleseren) ----------
-const SECTIONS = [['now', 'Akkurat nå'], ['profile', 'Rank og level'], ['ach', 'Achievements'], ['stats', 'Statistikk'], ['pick', 'Anbefalt FC-kamp'], ['fchead', 'FC-rating og belte'], ['chart', 'Rating over tid'], ['goal', 'Veien til Proff/Mester'], ['week', 'Denne uka'], ['today', 'I dag i Fight club'], ['recent', 'Siste kamper'],
-  ['opps', 'Motstandere'], ['tools', 'Legg til kamper']];
+const SECTIONS = [['now', 'Akkurat nå'], ['profile', 'Rank og level'], ['ach', 'Achievements'], ['stats', 'Statistikk'], ['econ', 'Eiendeler og inntekt'], ['season', 'Sesong'], ['luck', 'Lotto, poker og stemmer'], ['gear', 'Utstyr og status'], ['notices', 'Varsler fra spillet'], ['nfamily', 'Familie'], ['ndiscuss', 'Til diskusjon'], ['ntest', 'Klar til test'], ['pick', 'Anbefalt FC-kamp'], ['fchead', 'FC-rating og belte'], ['chart', 'Rating over tid'], ['goal', 'Veien til Proff/Mester'], ['week', 'Denne uka'], ['today', 'I dag i Fight club'], ['recent', 'Siste kamper'],
+  ['opps', 'Motstandere']];
 function applySections() {
   document.querySelectorAll('[data-sec]').forEach(el => el.classList.toggle('off', !shown('sec:' + el.dataset.sec)));
 }
@@ -1547,7 +1611,7 @@ $('setView').addEventListener('change', e => {
 });
 $('resetView').addEventListener('click', () => {
   if (!confirm('Tilbakestille visningen i denne nettleseren?')) return;
-  gHide = new Set(HIDE_DEFAULT); ['gmHide', 'goalOpt', 'gmCollapsed', 'achN', 'chartRange', 'gmLayout', 'gmBoard'].forEach(k => localStorage.removeItem(k));
+  gHide = new Set(HIDE_DEFAULT); ['gmHide', 'goalOpt', 'gmCollapsed', 'achN', 'chartRange', 'gmLayout', 'gmBoard', 'recentN'].forEach(k => localStorage.removeItem(k));
   location.reload(); return;
   collapsed.clear();
   goalOpt = {...GOAL_DEF}; applySections(); renderSettingsView(); if (state) render(state);
@@ -1556,7 +1620,8 @@ function renderAccount() {
   const g = state?.gm, f = g?.fighter;
   $('acct').innerHTML = !g || !g.connected ? '<p class="muted" style="margin:0 0 4px">Ingen konto er koblet til. Koble til under for å hente tallene dine rett fra spillet.</p>'
     : `<div class="acct">
-        <div><b>${esc(f?.nick || 'ukjent')}</b><small>konto som vises</small></div>
+        <div><b>${esc(g.game?.profile?.user?.name || 'henter …')}</b><small>bruker i Gambino Mafia</small></div>
+        <div><b>${esc(f?.nick || '–')}</b><small>fighter i Fight club</small></div>
         ${f?.level != null ? `<div><b>${f.level}</b><small>FC-level${f.beltName ? ' · ' + esc(f.beltName) : ''}</small></div>` : ''}
         ${state.rating != null ? `<div><b>${state.rating}</b><small>${esc(state.league || 'rating')}</small></div>` : ''}
         <div><b>${state.total.fights}</b><small>kamper lagret</small></div>
@@ -1614,6 +1679,7 @@ function renderAlerts() {
   $('setAlerts').innerHTML = `<div class="alerts-toggle" style="margin-top:0">
       <label><input type="checkbox" data-alert="fight" ${alertOn('fight') ? 'checked' : ''}> FightClub kamp (klar, ikke inne, noen ligger ute)</label>
       <label><input type="checkbox" data-alert="train" ${alertOn('train') ? 'checked' : ''}> FightClub trening</label>
+      <label><input type="checkbox" data-alert="shot" ${alertOn('shot') ? 'checked' : ''}> Noen skjøt på deg</label>
       <button class="btn" type="button" data-test="fight">Test kamp</button>
       <button class="btn" type="button" data-test="train">Test trening</button>
       ${!window.isSecureContext || !('Notification' in window) ? '' : Notification.permission !== 'granted' ? `<button class="btn" type="button" data-perm="1">${Notification.permission === 'denied' ? 'Skrivebordsvarsler er blokkert i nettleseren' : 'Slå på skrivebordsvarsler'}</button>` : ''}
@@ -1681,7 +1747,7 @@ function renderGm(g) {
         <li>Trykk <b>F12</b> og velg fanen <b>Nettverk</b>. Last inn siden på nytt (F5).</li>
         <li>Skriv <b>fightClub</b> i filterfeltet, høyreklikk på <b>state</b> og velg <b>Kopier verdi → Kopier som cURL</b>.</li>
         <li>Lim inn under og trykk «Koble til». (Chrome/Edge: Kopier → «Copy as cURL (bash)». Firefox på Windows: både «Kopier som cURL (Windows)» og «(POSIX)» virker.) Innloggingen lagres bare på maskinen der Fight club kjører, og siden viser kontoen du er innlogget med.</li>
-        ${state?.gm?.fighter?.nick ? `<li>Bytter du til en annen konto enn ${esc(state.gm.fighter.nick)}, blandes de nye kampene inn i den samme kamplisten.</li>` : ''}
+        ${state?.gm?.fighter?.nick ? `<li>Bytter du til en annen konto enn ${esc(state.gm.game?.profile?.user?.name || state.gm.fighter.nick)}, blandes de nye kampene inn i den samme kamplisten.</li>` : ''}
       </ol>
       <textarea id="gmCurl" placeholder="curl 'https://gambinomafia.no/api/fightClub/state' …" spellcheck="false"></textarea>
       <div class="gm-btns"><button class="btn primary" type="button" data-gm="connect">Koble til</button></div>` : ''}`;

@@ -6,7 +6,9 @@ Ved antibot-sperre, utløpt innlogging eller andre avvisninger stopper synken og
 venter på at brukeren kobler til på nytt.
 """
 import gzip
+import html
 import json
+import os
 import random
 import re
 import shlex
@@ -495,7 +497,8 @@ class GmSync:
         return "closed"
 
     GAME_KEYS = ("actionReadyMenu", "health", "cashHand", "cashBank", "cashStatus", "actionReady", "companyPayout", "pokerResult",
-                 "points", "bullets", "bcFireBullets", "airRaidMessage", "airRaidMessageText", "airRaidEndTime")
+                 "points", "bullets", "bcFireBullets", "airRaidMessage", "airRaidMessageText", "airRaidEndTime",
+                 "newShotSound")
 
     def _game_update(self, d):
         new = {k: d.get(k) for k in self.GAME_KEYS if k in d}
@@ -534,11 +537,24 @@ class GmSync:
             self._narko_soon(2, "oppstart")
         elif old_travel is True and new_travel is False:
             self._narko_soon(3, "reise")
+            self.extra_refresh("bullets")
         elif (new.get("cashHand") is not None and self.game.get("cashHand") is not None
               and new["cashHand"] < self.game["cashHand"]
               and (self.game.get("city") or "").lower().startswith("medell")
               and not (self.game.get("narko") or {}).get("done")):
             self._narko_soon(2, "kjøp")
+        live = {k: v for k, v in d.items() if k not in self.GAME_KEYS and k not in ("timestamp", "cashHandAbbreviated")}
+        if live:
+            pings = dict(self.game.get("pings") or {})
+            for k, v in live.items():
+                if v is True and not (self.game.get("live") or {}).get(k):
+                    pings[k] = time.time()
+            if live != self.game.get("live") or pings != self.game.get("pings"):
+                self.game["live"], self.game["pings"] = live, pings
+                self.bump()
+        if new.get("newShotSound") and not self.game.get("newShotSound"):
+            self.game["shot_at"] = time.time()   # noen skjøt på deg
+            print("gm-live: noen skjøt på deg", flush=True)
         changed = any(self.game.get(k) != v for k, v in new.items())
         self.game.update(new)
         self.game_seen = time.time()
@@ -635,6 +651,58 @@ class GmSync:
             out["rank"] = cur[1]
             out["rank_no"] = cur[0]
             out["rank_total"] = len(ranks)
+        # Sidemenyen (på alle sider): utstyr, streak, pålogget, stemmer
+        nos = re.sub(r"<script.*?</script>", "", page, flags=re.S)
+        side = {}
+        for key, pat in (("defence", r'side=defence"(?: title="([^"]*)")?>([^<]+)</a>'), ("residence", r'side=residence"(?: title="([^"]*)")?>([^<]+)</a>'),
+                         ("weapon", r'side=weapon"(?: title="([^"]*)")?>([^<]+)</a>')):
+            m = re.search(pat, nos)
+            if m:
+                side[key] = {"name": html.unescape(m.group(2)).strip(), "info": html.unescape(m.group(1) or "").strip()}
+        m = re.search(r"Online S\.:\s*<span[^>]*><b>(\d+)", nos)
+        if m:
+            side["streak"] = int(m.group(1))
+        badges = {}
+        for m in re.finditer(r'<a href="\??/?\?side=([a-z_]+)[^"]*"[^>]*>((?:(?!</a>).)*?)menu-badge[^>]*>(\d+)<', nos, re.S):
+            badges.setdefault(m.group(1), int(m.group(3)))
+        side["badges"] = badges
+        if "user_online" in badges:
+            side["online"] = badges["user_online"]
+        # Varselboksene øverst i høyremenyen (familiesøknader, GM Hub-saker o.l., alt kontoen får se)
+        notices = []
+        i = nos.find("notice-bar-rightnav")
+        if i > 0:
+            seg = nos[i:nos.find("side-menu-header", i) if nos.find("side-menu-header", i) > 0 else i + 20000]
+            tx = lambda x: " ".join(html.unescape(re.sub(r"<[^>]+>", " ", x)).split())
+            for m in re.finditer(r'<div class="([a-z]+box)"[^>]*>(.*?)</div>', seg, re.S):
+                if m.group(1) == "progressbox":
+                    continue
+                body = m.group(2)
+                t = re.search(r'class="trello-notice-title"[^>]*>(.*?)</span>(?=<span class="trello-notice-sub|</a>)', body, re.S)
+                title = tx(t.group(1)) if t else tx(body)
+                subs = [tx(x) for x in re.findall(r'class="trello-notice-sub(?:(?!trello-discussion-titles)[^"])*"[^>]*>(.*?)</span>\s*(?=<span|</a>)', body, re.S)]
+                items, backlog = [], False
+                for mm in re.finditer(r'<span (?:style="white-space:nowrap[^"]*"|class="trello-discussion-divider"[^>]*)>(.*?)</span>', body, re.S):
+                    if "trello-discussion-divider" in mm.group(0)[:60]:
+                        backlog = True   # «Fra backlog:» skiller backlog-saker fra de vanlige
+                        continue
+                    items.append({"t": tx(mm.group(1)).lstrip("• ").strip(), "backlog": backlog})
+                if title:
+                    notices.append({"kind": m.group(1), "title": title[:200], "sub": [x for x in subs if x][:3], "items": items[:20],
+                                    "cat": "family" if re.search(r"famili", title, re.I) else "discuss" if re.search(r"diskusjon", title, re.I)
+                                    else "test" if re.search(r"klar til test", title, re.I) else "other"})
+        side["notices"] = notices
+        m = re.search(r'side=vote_for_us"[^>]*>\s*<span>.*?</i>\s*(\d+)/(\d+)', nos, re.S)
+        if m:
+            side["votes"] = [int(m.group(1)), int(m.group(2))]
+        m = re.search(r"data-th-active-players>\((\d+)\)", nos)
+        if m:
+            side["holdem"] = int(m.group(1))
+        out["side"] = side
+        # Brukernavnet i Gambino Mafia (kan være et annet enn navnet på fighteren i Fight club)
+        m = re.search(r'Brukernavn:\s*<b>.*?<a[^>]*href="\?side=user&(?:amp;)?id=(\d+)"[^>]*>([^<]+)</a>', page, re.S)
+        if m:
+            out["user"] = {"id": int(m.group(1)), "name": html.unescape(m.group(2)).strip()}
         # Wanted-nivå fra sidemenyen (mangler helt når du ikke er ettersøkt)
         m = re.search(r"wanted level på:\s*(\d+)[^\"]*?ligger på\s*(\d+)\s*%", page)
         out["wanted"] = {"level": int(m.group(1)), "chance": int(m.group(2))} if m else {"level": 0, "chance": 0}
@@ -682,6 +750,10 @@ class GmSync:
             print("gm-minside: klarte ikke å lese profil/achievements:", e, flush=True)
             prof = None
         if prof and prof != {k: v for k, v in (self.game.get("profile") or {}).items() if k != "fetched"}:
+            old_sig = [(n.get("cat"), n.get("title")) for n in ((self.game.get("profile") or {}).get("side") or {}).get("notices") or []]
+            new_sig = [(n.get("cat"), n.get("title")) for n in (prof.get("side") or {}).get("notices") or []]
+            if old_sig and new_sig != old_sig:   # GM Hub-boksene endret seg: hent sakene på nytt
+                self.extra_refresh("hubtest"); self.extra_refresh("hubdiscuss")
             self.game["profile"] = {**prof, "fetched": time.time()}
         threading.Thread(target=self._faq_check, daemon=True).start()  # gjør bare noe én gang i døgnet
         if reason != "jevnlig":
@@ -697,6 +769,222 @@ class GmSync:
         if c and any(self.counters.get(k) != v for k, v in c.items()):
             self.counters.update(c)
             self.bump()
+
+    # ---------- Ekstra spillersider (uten handlingsnøkkel), én om gangen, bare mens dashbordet er åpent ----------
+    EXTRA = {   # navn: (side, sekunder mellom hver henting)
+        "firma": ("firma", 600), "lotto": ("lotto", 600), "assets": ("assets", 900), "season": ("season", 1800),
+        "vote": ("vote_for_us", 900), "poker": ("poker", 1800), "bullets": ("buy_bullets", 1800),
+        # GM Hub (bare for kontoer med crew-tilgang; svarer spillet med feil, prøves det igjen om 6 timer). Bare lesing.
+        "hubtest": ("api:trelloHub/getMyCards", 300), "hubdiscuss": ("api:trelloHub/getDiscussionCards", 300),
+    }
+    HUB_KEYS = ("shortGmId", "name", "priority", "priorityTitle", "envLabel", "envState", "checkItemsDone", "checkItemsTotal", "commentsCount",
+                "unreadCommentCount", "unreadMentionCount", "testWaitDays", "listName", "isBacklog", "votes", "epicShortGmId", "epicName",
+                "dateLastActivity", "dueLabelShort", "dueState", "isFavorite", "isStale", "staleDays")
+    _extra_last = None
+
+    @staticmethod
+    def _lines(page):
+        import html as H
+        c = page.find('<div class="content">')
+        b = re.sub(r"<script.*?</script>|<style.*?</style>", " ", page[max(c, 0):], flags=re.S)
+        b = re.sub(r"</(tr|div|h1|h2|h3|h4|h5|p|li|th|td|summary)>|<br\s*/?>", "\n", b)
+        x = H.unescape(re.sub(r"<[^>]+>", " ", b))
+        L = [" ".join(l.split()) for l in x.split("\n")]
+        L = [l for l in L if l]
+        end = next((i for i, l in enumerate(L) if "Gå i bunker" in l or l == "Daglig bonus"), len(L))
+        return L[:end]
+
+    @staticmethod
+    def _dur(txt):
+        """«4 t 3 m 37 s» / «2 d 1 t» -> sekunder"""
+        sec, n = 0, 0
+        for v, u in re.findall(r"(\d+)\s*(d|t|m|s)\b", txt or ""):
+            sec += int(v) * {"d": 86400, "t": 3600, "m": 60, "s": 1}[u]; n += 1
+        return sec if n else None
+
+    @staticmethod
+    def _num(txt):
+        m = re.search(r"(-\s*)?\d[\d ]*", (txt or "").replace("\xa0", " "))
+        return int(m.group(0).replace(" ", "")) if m else None
+
+    def _parse_extra(self, name, page):
+        if name in ("hubtest", "hubdiscuss"):
+            d = json.loads(page)
+            if d.get("error"):
+                return None
+            cards = []
+            for c in d.get("cards") or []:
+                x = {k: c.get(k) for k in self.HUB_KEYS if c.get(k) not in (None, "")}
+                x["labels"] = [l.get("name") for l in c.get("labels") or [] if l.get("name")]
+                cards.append(x)
+            return {"cards": cards}
+        L = self._lines(page)
+        val = lambda key: next((L[i + 1] for i, l in enumerate(L[:-1]) if l == key), None)
+        pre = lambda key: next((l[len(key):].strip() for l in L if l.startswith(key)), None)
+        if name == "firma":
+            rows = []
+            for i, l in enumerate(L):
+                if not (l.startswith("Per ") and ":" in l and i >= 2):
+                    continue
+                j = i + 1
+                per = l
+                if l.endswith(":") and j < len(L):   # «Per 3 m :» og beløpet på neste linje
+                    per, j = l + " " + L[j], j + 1
+                if j >= len(L) or not L[j].isdigit():
+                    continue
+                r = {"name": L[i - 2], "rank": L[i - 1], "per": per.replace(" :", ":"), "count": int(L[j])}
+                if j + 2 < len(L) and L[j + 1].startswith("Neste utbetaling"):
+                    r["next"] = self._dur(L[j + 2])
+                rows.append(r)
+            if not rows:
+                return None
+            pant = [l for l in L if "satt i pant" in l]
+            return {"owned": [r for r in rows if r["count"]], "pant": pant[0] if pant else None}
+        if name == "lotto":
+            t = pre("Neste lottotrekning:")
+            if t is None:
+                return None
+            m = next((re.search(r"\((\d[\d ]*) stk\)", l) for l in L if l.startswith("Dine innsendte lottokuponger")), None)
+            return {"next": self._dur(t), "pot": self._num(pre("Akkumulert pott Eurojackpot:")), "first": self._num(pre("Førstepremietopp:")),
+                    "tickets": int(m.group(1).replace(" ", "")) if m else 0,
+                    "ticket": self._num(val("Lotto")), "eurojackpot": next((l for l in L if l.startswith("Vi kjører Eurojackpot")), None)}
+        if name == "season":
+            try:
+                i0 = next(i for i, l in enumerate(L) if l.startswith("Sesong:"))
+            except StopIteration:
+                return None
+            i1 = next((i for i in range(i0 + 1, len(L)) if L[i].startswith("Sesong:")), len(L))
+            seg = L[i0:i1]
+            out = {"no": seg[0].split(":", 1)[1].strip(), "dates": seg[1] if len(seg) > 1 else "", "top": [], "cats": []}
+            m = re.search(r"Slutt dato:\s*(\d\d)\.(\d\d)\.(\d{4}) (\d\d):(\d\d)", out["dates"])
+            if m:
+                import datetime as dt
+                out["end"] = dt.datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(m.group(4)), int(m.group(5)), tzinfo=self.tz).timestamp()
+            for j in range(2, len(seg) - 2):
+                if seg[j] in ("1", "2", "3") and seg[j + 1].startswith("•") and seg[j + 2].startswith("Score:"):
+                    out["top"].append({"pos": int(seg[j]), "name": seg[j + 1].lstrip("• ").strip(), "score": seg[j + 2].split(":", 1)[1].strip()})
+            heads = [j for j, l in enumerate(seg) if l.endswith("❓")]
+            for n, j in enumerate(heads):
+                end = heads[n + 1] if n + 1 < len(heads) else len(seg)
+                part = seg[j:end]
+                g = lambda k: next((l.split(":", 1)[1].strip() for l in part if l.startswith(k)), None)
+                lead = next(({"name": part[k + 1].lstrip("• ").strip(), "stat": part[k + 2]} for k in range(len(part) - 2) if part[k] == "#1"), None)
+                out["cats"].append({"name": part[0].rstrip("❓ ").strip(), "place": g("Din plassering"), "stat": g("Din stat"), "factor": g("Scorefaktor"), "leader": lead})
+            return out
+        if name == "assets":
+            try:
+                i0 = next(i for i, l in enumerate(L) if l == "Dine eiendeler")
+            except StopIteration:
+                return None
+            body = L[i0 + 1:]
+            if body[:4] == ["Type", "By", "Detaljer", "Handling"]:
+                body = body[4:]
+            items, cur = [], []
+            for l in body:
+                if re.fullmatch(r"Administrer|Se firma|Se|Behandle|Gå til", l):
+                    if len(cur) >= 3:
+                        items.append({"type": cur[-3], "city": cur[-2], "detail": cur[-1]})
+                    cur = []
+                else:
+                    cur.append(l)
+            return {"items": items}
+        if name == "vote":
+            sm = next((l for l in L if re.search(r"\d+ av \d+ lister stemt i dag", l)), None)
+            if not sm:
+                return None
+            m = re.search(r"(\d+) av (\d+) lister", sm)
+            streak = pre("Fulle runder på rad:")
+            return {"done": int(m.group(1)), "total": int(m.group(2)), "text": sm, "streak": int(streak) if streak and streak.isdigit() else None}
+        if name == "poker":
+            if val("Balanse:") is None:
+                return None
+            return {"profit": self._num(val("Fortjeneste:")), "loss": self._num(val("Tap:")), "balance": self._num(val("Balanse:").replace("- ", "-")),
+                    "played": self._num(val("Du har spilt totalt"))}
+        if name == "bullets":
+            if val("Tilgjengelig kuler:") is None:
+                return None
+            i = next((i for i, l in enumerate(L) if l.startswith("Pris per kule")), None)
+            pv = None
+            if i is not None:
+                for l in L[i:i + 3]:
+                    if re.search(r"\d[\d ]* €", l):
+                        pv = self._num(l); break
+            owner = pre("Kulefabrikkeier:")
+            return {"available": self._num(val("Tilgjengelig kuler:")), "price": pv, "owner": (owner or "").lstrip("• ").strip() or None}
+        return None
+
+    def _extra_tick(self):
+        """Kalles jevnlig: henter den siden som har ventet lengst over sin tid (maks én side per gang)."""
+        with self.lock:
+            conn = self._get("gm_conn")
+            paused = (self._get("gm_status") or {}).get("paused")
+        if not conn or paused:   # stoppet (antibot, utlogget o.l.): ikke hent noe
+            return
+        if self._extra_last is None:
+            self._extra_last = {}
+        watched = self.watched()
+        now = time.time()
+        # Uten åpent dashbord: bare sider som aldri er hentet (én runde ved oppstart)
+        ex = self.game.get("extra") or {}
+        def overdue(n, iv):
+            o = now - self._extra_last.get(n, 0) - iv
+            ra = (ex.get(n) or {}).get("refresh_at")   # f.eks. rett etter lottotrekning eller firmautbetaling
+            if ra and now >= ra and self._extra_last.get(n, 0) < ra:
+                o = max(o, now - ra)
+            return o
+        due = sorted(((overdue(n, iv), n) for n, (side, iv) in self.EXTRA.items()
+                      if watched or n not in self._extra_last), reverse=True)
+        if not due:
+            return
+        over, name = due[0]
+        if over < 0:
+            return
+        self._extra_last[name] = now
+        side = self.EXTRA[name][0]
+        try:
+            if side.startswith("api:"):
+                code, page, _ = self._http(conn, "POST", "/api/" + side[4:], {})
+                if code == 419:
+                    self._refresh_csrf(conn)
+                    code, page, _ = self._http(conn, "POST", "/api/" + side[4:], {})
+                if code != 200 or not page.lstrip().startswith("{"):
+                    self._extra_last[name] = now + 6 * 3600   # ingen tilgang: prøv igjen om 6 timer
+                    return
+            else:
+                _, page, _ = self._http(conn, "GET", "/?side=" + side, accept="text/html,*/*")
+        except GmError as e:
+            print("gm-ekstra", name, "feilet:", e, flush=True)
+            return
+        try:
+            data = self._parse_extra(name, page)
+        except Exception as e:
+            print("gm-ekstra", name, "kunne ikke leses:", e, flush=True)
+            data = None
+        if data is None:
+            return   # f.eks. sperret inne: behold forrige
+        data["fetched"] = now
+        nxt = [data.get("next")] if name == "lotto" else [r.get("next") for r in data.get("owned", [])] if name == "firma" else []
+        nxt = [x for x in nxt if x]
+        if nxt:
+            data["refresh_at"] = now + min(nxt) + 20
+        ex = dict(self.game.get("extra") or {})
+        ex[name] = data
+        self.game["extra"] = ex
+        self.bump()
+
+    def extra_refresh(self, name):
+        """Hent en side snart (f.eks. kuler etter reise)."""
+        if self._extra_last is not None:
+            self._extra_last[name] = 0
+
+    def _extra_loop(self):
+        time.sleep(30)
+        while True:
+            try:
+                self._extra_tick()
+            except Exception as e:
+                print("gm-ekstra feil:", e, flush=True)
+            time.sleep(25)
 
     # ---------- FAQ og Wanted-forklaring fra spillet (krav til achievements), hentes maks én gang i døgnet ----------
     FAQ_IDS = ("achievements", "onlineStreak", "crime", "weaponsTraining", "fightclub", "privateClinicRaid", "crates",
@@ -920,3 +1208,4 @@ class GmSync:
     def start(self):
         threading.Thread(target=self.loop, daemon=True, name="gm-sync").start()
         threading.Thread(target=self.sse_loop, daemon=True, name="gm-live").start()
+        threading.Thread(target=self._extra_loop, daemon=True, name="gm-ekstra").start()
