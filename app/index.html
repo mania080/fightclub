@@ -105,6 +105,99 @@
   .tag { white-space: nowrap; display: inline-block; }
   @media (max-width: 520px) { .topbar #liveTxt { display: none; } .topbar .gmenu { margin-left: auto; } }
   .tag.r { background: rgba(214,170,74,.18); color: var(--gold); }
+  .chart { position: relative; height: 230px; }
+  .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .chart .ax { font: 12px var(--body); fill: var(--dim); }
+  .chart .grid { stroke: #2f3a44; stroke-width: 1; }
+  .chart .ref { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 4; }
+  .chart .reflab { font: 600 12px var(--cond); fill: var(--dim); }
+  .chart .line { fill: none; stroke: var(--gold); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .area { fill: rgba(209,166,64,.10); }
+  .chart .cross { stroke: var(--dim); stroke-width: 1; }
+  .chart .dot { fill: var(--gold); stroke: var(--plate); stroke-width: 2; }
+  .tip { position: absolute; pointer-events: none; background: #1f2830; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 13px; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.4); transform: translate(-50%, -100%); margin-top: -10px; }
+  .tip b { font: 600 16px/1.1 var(--cond); }
+  .wk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .wk b { display: block; font: 600 22px/1.1 var(--cond); font-variant-numeric: tabular-nums; }
+  .wk small { display: block; color: var(--dim); font-size: 13px; }
+  @media (max-width: 520px) { .wk { grid-template-columns: 1fr 1fr; } .chart { height: 190px; } }
+  .card { position: relative; }
+  .cardctl { display: inline-flex; gap: 4px; margin-left: 8px; }
+  .cardctl button { all: unset; cursor: pointer; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 6px; color: var(--dim); font-size: 15px; }
+  .cardctl button:hover, .cardctl button:focus-visible { background: var(--plate-2); color: var(--chalk); }
+  .cardctl .x { display: none; }
+  header.top { position: relative; }
+  .topctl { position: absolute; top: 0; right: 0; }
+  body.editing .cardctl .x { display: inline-block; }
+  .ch { position: relative; }
+  .ch { justify-content: flex-start; } .ch > h2 + * { margin-left: auto; }
+  .card.collapsed > :not(.ch) { display: none !important; }
+  .card.collapsed { padding-bottom: 4px; }
+  .card.collapsed .ch { margin-bottom: 8px; }
+  body.editing .card { outline: 1px dashed var(--line); outline-offset: 3px; }
+  body.editing [data-hk] { cursor: pointer; position: relative; }
+  body.editing [data-hk]:hover { outline: 1px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
+  [data-hk].hid { opacity: .35; text-decoration: line-through; }
+  .editbar { position: sticky; top: 8px; z-index: 35; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: #2a2414; border: 1px solid var(--gold-deep); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 14px; }
+  .editbar[hidden], .hiddenbar[hidden] { display: none; }
+  .editbar #editDone { margin-left: auto; }
+  .editbar .presets { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--dim); }
+  .hiddenbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 14px; color: var(--dim); margin: 4px 0 20px; }
+  body.editing #editBtn { display: none; }
+  .zrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px; align-items: start; }
+  .zrow.solo { grid-template-columns: minmax(0, 1fr); }
+  .zone { min-width: 0; }
+  .zone.empty { display: none; }
+  body.editing .zone { min-height: 56px; border-radius: 12px; outline: 1px dashed #3f4a55; outline-offset: 6px; margin-bottom: 14px; }
+  body.editing .zone.empty { display: block; }
+  body.editing .zone.empty::before { content: "Slipp et kort her"; display: block; text-align: center; padding: 16px; color: var(--dim); font-size: 13px; }
+  body.editing .zone.over { outline-color: var(--gold); background: rgba(209,166,64,.05); }
+  body.editing [data-sec][draggable="true"] { cursor: grab; }
+  .dragging { opacity: .4; }
+  .drop-ph { height: 6px; border-radius: 3px; background: var(--gold); margin: -3px 0 17px; }
+  .cardctl .mv { display: none; }
+  body.editing .cardctl .mv { display: inline-block; }
+  @media (max-width: 860px) { .zrow { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+  .kind { flex: none; font: 600 10.5px/1 var(--body); text-transform: uppercase; letter-spacing: .1em; padding: 4px 7px; border-radius: 4px; margin-right: 10px; align-self: center; }
+  .kind.game { color: #8fb3d9; background: rgba(110,160,215,.12); }
+  .kind.fc { color: var(--gold); background: rgba(212,170,80,.12); }
+  header.top > .kind { position: absolute; top: 0; left: 0; } header.top:has(> .kind) { padding-top: 30px; }
+  h2.group { font: 600 13px/1 var(--body); text-transform: uppercase; letter-spacing: .12em; color: var(--dim); margin: 10px 0 14px; display: flex; align-items: center; gap: 12px; }
+  h2.group + .top { margin-top: 6px; }
+  h2.group::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 860px) { .cols2 { grid-template-columns: 1fr; gap: 0; } }
+  .bar2 { height: 8px; border-radius: 4px; background: var(--steel); overflow: hidden; margin: 6px 0 2px; }
+  .bar2 i { display: block; height: 100%; background: var(--gold); border-radius: 4px; }
+  .bar2.done i { background: var(--win); }
+  .prow { margin-bottom: 14px; }
+  .prow .t { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .prow .t b { font: 600 22px/1.1 var(--cond); }
+  .prow small, .muted-s { color: var(--dim); font-size: 13px; }
+  .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 18px; }
+  .kv b { display: block; font: 600 21px/1.15 var(--cond); font-variant-numeric: tabular-nums; }
+  .kv small { display: block; color: var(--dim); font-size: 13px; }
+  .alist { list-style: none; margin: 0; padding: 0; }
+  .alist li { padding: 8px 0; border-bottom: 1px solid #2c3640; }
+  .alist li:last-child { border-bottom: 0; }
+  .alist .t { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+  .alist .t span:last-child { color: var(--dim); white-space: nowrap; }
+  .alist .d { font-size: 13px; color: var(--dim); }
+  .acats { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 18px; padding: 8px 0 12px; }
+  .acats div { font-size: 14px; }
+  .acats .t { display: flex; justify-content: space-between; }
+  details.req { background: none; padding: 0; margin-top: 4px; }
+  details.req summary { padding: 2px 0; font-size: 13px; color: var(--gold); font-weight: 500; }
+  details.req p { margin: 4px 0; font-size: 13px; }
+  details.req a { color: var(--gold); }
+  .pick { display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; align-items: center; }
+  .pick .who { font: 700 34px/1.05 var(--cond); }
+  .pick .ev { font: 700 34px/1 var(--cond); text-align: right; }
+  .pick .why { grid-column: 1 / -1; color: var(--dim); font-size: 14px; }
+  .pickcard.go { border: 1px solid var(--win); box-shadow: 0 0 0 3px rgba(88,181,120,.12); }
+  .pickcard .alts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .pickcard .alt { padding: 6px 10px; border-radius: 6px; background: var(--steel); border: 1px solid var(--line); font-size: 14px; }
+  .pickcard .alt.bad { border-color: rgba(215,90,79,.75); }
   .glabel { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 12px 0 2px; }
 
   .drop {
@@ -138,6 +231,7 @@
   .gact b { font-weight: 600; margin-left: 6px; }
   .gact.on { border-color: var(--win); } .gact.on b { color: var(--win); }
   .gact.bad { border-color: var(--loss); } .gact.bad b { color: var(--loss); }
+  .gact.wait { border-color: rgba(215,90,79,.75); }
   .game .ch { margin-bottom: 0; }
   .gmenu { position: relative; }
   details.gmenu { background: none; padding: 0; border-radius: 0; }
@@ -233,7 +327,7 @@
     .cols { display: flex; flex-direction: column; gap: 0; }
     .cols > div { display: contents; }
     .cols section, .s-manual { width: 100%; }
-    .s-goal { order: 1; } .s-today { order: 2; } .s-opps { order: 3; } .s-recent { order: 4; } .s-manual { order: 5; }
+    .s-goal { order: 1; } .s-week { order: 1; } .s-today { order: 2; } .s-opps { order: 3; } .s-recent { order: 4; } .s-manual { order: 5; }
     .top { grid-template-columns: 1fr; }
     .facts { justify-content: flex-start; }
   }
@@ -250,8 +344,9 @@
 <body>
 <main>
   <nav class="topbar">
-    <span class="brand">Fight club <span class="muted" id="who"></span></span>
+    <span class="brand">Gambino Mafia <span class="muted" id="who"></span></span>
     <span class="muted" id="liveTxt"></span>
+    <button class="btn" id="editBtn" type="button" title="Velg hva som vises rett på siden">Tilpass</button>
     <a class="btn navbtn" id="navBtn" href="#innstillinger">Innstillinger</a>
   </nav>
 
@@ -265,14 +360,48 @@
     <section class="card">
       <div class="ch"><h2>Hva denne nettleseren viser</h2><span>Lagres bare i denne nettleseren</span></div>
       <div class="setgrid" id="setView"></div>
-      <p style="margin:14px 0 0"><button class="btn" type="button" id="resetView">Tilbakestill visningen</button></p>
+      <p style="margin:14px 0 0"><button class="btn" type="button" id="resetView">Tilbakestill visningen</button>
+        <span class="muted" style="font-size:14px;margin-left:10px">Du kan også trykke «Tilpass» på oversikten og skjule ting rett der.</span></p>
     </section>
     <section class="card">
       <div class="ch"><h2>Varsler</h2><span>Lyd og blinkende fanetittel i denne nettleseren</span></div>
       <div id="setAlerts"></div>
     </section>
   </div>
-  <header class="top">
+
+  <section class="card welcome" id="welcome" hidden>
+    <div class="ch"><h2>Kom i gang</h2></div>
+    <p style="margin:0 0 12px">Koble siden til din egen Gambino Mafia-konto, så hentes kampene, ratingen og resten av spillet live. Innloggingen lagres bare på denne maskinen.</p>
+    <a class="btn primary" href="#innstillinger">Koble til kontoen din</a>
+    <span class="muted" style="margin-left:10px;font-size:14px">eller lim inn et skjermbilde av Fight club (Ctrl+V)</span>
+  </section>
+
+  <div class="editbar" id="editBar" hidden>
+    <b>Tilpass siden</b>
+    <span>Dra kortene dit du vil ha dem, eller bruk <b>↑ ↓</b>. <b>×</b> skjuler et kort og <b>▾</b> feller det sammen. Trykk på et tall eller merke for å skru det av eller på.</span>
+    <span class="presets">Ferdige oppsett: <button class="chip" data-preset="all">Alt</button><button class="chip" data-preset="compact">Kompakt</button><button class="chip" data-preset="fc">Bare Fight club</button><button class="chip" data-preset="game">Bare spillet</button></span>
+    <button class="btn primary" type="button" id="editDone">Ferdig</button>
+  </div>
+<div class="grp" data-group="game">
+  <div class="zone" data-zone="g-top">
+    <section class="card game" id="gameBox" data-sec="now" hidden aria-live="polite"></section>
+  </div>
+  <div class="zrow">
+  <div class="zone" data-zone="g-l">
+    <section class="card" id="profile" data-sec="profile" hidden></section>
+  </div>
+  <div class="zone" data-zone="g-r">
+    <section class="card" id="ach" data-sec="ach" hidden></section>
+  </div>
+  </div>
+  <div class="zone" data-zone="g-bot">
+    <section class="card" id="stats" data-sec="stats" hidden></section>
+  </div>
+</div>
+<div class="grp" data-group="fc">
+  <div class="zone" data-zone="f-top">
+    <section class="card pickcard" id="pick" data-sec="pick" hidden></section>
+    <header class="top" data-sec="fchead">
     <div class="rating" id="rating">–<small id="league">Henter …</small></div>
     <div class="facts">
       <div id="lvlBox" hidden><b id="lvl">–</b><span id="lvlSub">level</span><div class="xp" id="xpBar"><i id="xpFill"></i></div></div>
@@ -288,29 +417,24 @@
       <div class="ends"><span>500</span><span>760</span></div>
     </div>
   </header>
-
-  <section class="card welcome" id="welcome" hidden>
-    <div class="ch"><h2>Kom i gang</h2></div>
-    <p style="margin:0 0 12px">Koble siden til din egen Gambino Mafia-konto, så hentes kampene, ratingen og resten av spillet live. Innloggingen lagres bare på denne maskinen.</p>
-    <a class="btn primary" href="#innstillinger">Koble til kontoen din</a>
-    <span class="muted" style="margin-left:10px;font-size:14px">eller lim inn et skjermbilde av Fight club (Ctrl+V)</span>
+    <section class="card s-chart" id="chartBox" data-sec="chart">
+    <div class="ch"><h2>Rating over tid</h2><span id="chartOpts"></span></div>
+    <div class="chart" id="chart"></div>
   </section>
-
-  <section class="card game" id="gameBox" data-sec="now" hidden aria-live="polite"></section>
-
-  <div class="cols">
-    <div>
-      <section class="card s-goal" id="goal" data-sec="goal"></section>
-      <section class="card daybox s-today" id="todayBox" data-sec="today" hidden></section>
-      <section class="card s-recent" data-sec="recent">
+  </div>
+  <div class="zrow">
+  <div class="zone" data-zone="f-l">
+    <section class="card s-goal" id="goal" data-sec="goal"></section>
+    <section class="card s-week" id="week" data-sec="week"></section>
+    <section class="card daybox s-today" id="todayBox" data-sec="today" hidden></section>
+    <section class="card s-recent" data-sec="recent">
         <div class="ch"><h2 id="recentTitle">Siste kamper</h2><span id="recentFilter"></span></div>
         <ul class="recent" id="recent"></ul>
         <button class="more" id="more" type="button" hidden></button>
       </section>
-    </div>
-
-    <div>
-      <section class="card s-opps" data-sec="opps">
+  </div>
+  <div class="zone" data-zone="f-r">
+    <section class="card s-opps" data-sec="opps">
         <div class="ch"><h2>Motstandere</h2><span class="muted">Trykk på en for å se kampene</span></div>
         <table>
           <thead><tr id="thead"></tr></thead>
@@ -318,8 +442,7 @@
           <tfoot id="oppsTotal"></tfoot>
         </table>
       </section>
-
-      <section class="card s-manual" data-sec="tools">
+    <section class="card s-manual" data-sec="tools">
         <div class="ch"><h2>Legg til kamper</h2></div>
         <button class="drop" id="drop" type="button">
           <strong>Lim inn skjermbilde</strong>
@@ -357,8 +480,13 @@
         </details>
         <footer><a href="/api/export.csv">Last ned alle kamper som CSV</a></footer>
       </section>
-    </div>
   </div>
+  </div>
+  <div class="zone" data-zone="f-bot">
+
+  </div>
+</div>
+  <div class="hiddenbar" id="hiddenBar" hidden></div>
   <ul class="log" id="log" aria-live="polite"></ul>
   <datalist id="names"></datalist>
 </main>
@@ -373,6 +501,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const fmtTs = ts => { const [d, t] = ts.split(' '); const [y, m, dd] = d.split('-'); return `${dd}.${m} ${t}`; };
 const methodText = m => ({KO: 'KO', Poeng: 'på poeng', Submission: 'submission'})[m] || '';
 let state = null;
+let lastProfSig = '';
 let sort = {key: 'pct', dir: -1};
 let showAll = false, oppFilter = null;
 
@@ -415,6 +544,9 @@ function render(s) {
   $('welcome').hidden = !!(s.gm?.connected || s.total.fights);
   renderTable();
   renderGoal();
+  renderPick();
+  renderChart();
+  renderWeek();
   applySections();
   const nick = s.gm?.fighter?.nick; $('who').textContent = nick ? '· ' + nick : '';
   const g = s.gm;
@@ -425,6 +557,13 @@ function render(s) {
   renderRecent();
   renderLevel(s.gm?.fighter);
   renderGame(s.gm?.game);
+  const prof = s.gm?.game?.profile ? {...s.gm.game.profile, faq_sections: s.gm.game.faq || null} : null;
+  if (JSON.stringify(prof || null) !== lastProfSig) {
+    lastProfSig = JSON.stringify(prof || null);
+    const openD = [...document.querySelectorAll('#ach details')].map(d => d.open);
+    renderProfile(prof); renderStats(prof); renderAch(prof);
+    document.querySelectorAll('#ach details').forEach((d, i) => { if (openD[i]) d.open = true; });
+  }
   renderToday(s.gm?.fighter);
   if (document.activeElement?.id !== 'gmCurl') renderGm(s.gm);
   if (location.hash === '#innstillinger') { renderAccount(); renderAlerts(); }
@@ -509,6 +648,301 @@ $('thead').addEventListener('click', e => {
   renderTable();
 });
 
+// ---------- Spillet: rank, level, statistikk og achievements (fra «Min side») ----------
+const numOf = v => v == null ? null : Number(String(v).replace(/[^\d]/g, '')) || 0;
+const bar = (pct, done) => `<div class="bar2 ${done ? 'done' : ''}"><i style="width:${Math.max(0, Math.min(100, pct || 0)).toFixed(1)}%"></i></div>`;
+function renderProfile(p) {
+  $('profile').hidden = !p;
+  if (!p) return;
+  const fam = p.family || {}, info = p.info || {};
+  const rp = p.rank_exp ? p.rank_exp[0] / p.rank_exp[1] * 100 : null, lp = p.level_exp ? p.level_exp[0] / p.level_exp[1] * 100 : null;
+  $('profile').innerHTML = `<div class="ch"><h2>Rank og level</h2><span>${p.rank_no ? `rank ${p.rank_no} av ${p.rank_total}` : ''}</span></div>
+    ${p.rank ? hk('p:rank', `<div class="prow"><div class="t"><b>${esc(p.rank)}</b><small>${p.next_rank ? 'neste: ' + esc(p.next_rank) : ''}</small></div>
+      ${rp != null ? bar(rp) + `<small>${nf.format(p.rank_exp[0])} / ${nf.format(p.rank_exp[1])} EXP · ${rp.toFixed(1).replace('.', ',')} %</small>` : ''}</div>`) : ''}
+    ${p.level_next ? hk('p:level', `<div class="prow"><div class="t"><b>Level ${p.level_next - 1}</b><small>til level ${p.level_next}</small></div>
+      ${bar(lp)}<small>${nf.format(p.level_exp[0])} / ${nf.format(p.level_exp[1])} EXP · ${nf.format(p.level_exp[1] - p.level_exp[0])} igjen</small></div>`) : ''}
+    <div class="kv">
+      ${p.exp_today != null ? hk('p:exp', `<div><b class="${p.exp_today > 0 ? 'win' : ''}">+${nf.format(p.exp_today)}</b><small>EXP i dag</small></div>`) : ''}
+      ${info['Spillerplassering'] ? hk('p:place', `<div><b>#${esc(info['Spillerplassering'])}</b><small>spillerplassering</small></div>`) : ''}
+      ${info['Pengeplassering'] ? hk('p:money', `<div><b>#${esc(info['Pengeplassering'])}</b><small>pengeplassering</small></div>`) : ''}
+      ${hk('p:bonus', `<div><b class="${p.daily_bonus_used ? 'muted' : 'win'}">${p.daily_bonus_used ? 'Brukt' : 'Klar!'}</b><small>daglig bonus</small></div>`)}
+      ${fam['Medlem av'] ? hk('p:family', `<div style="grid-column:span 2"><b>${esc(fam['Medlem av'])}</b><small>${esc(fam['Stilling'] || '')}${fam['Medlemmer (a/tot)'] ? ' · ' + esc(fam['Medlemmer (a/tot)']) + ' medlemmer' : ''}</small></div>`) : ''}
+    </div>`;
+}
+function renderStats(p) {
+  const info = p && p.info;
+  $('stats').hidden = !info || !Object.keys(info).length;
+  if ($('stats').hidden) return;
+  const vm = k => { const m = String(info[k] || '').match(/([\d\s]+)\/([\d\s]+)/); if (!m) return null; const v = numOf(m[1]), t = numOf(m[2]); return [v, t]; };
+  const tile = (val, label, sub) => hk('tile:' + label, `<div><b>${val}</b><small>${label}${sub ? ' · ' + sub : ''}</small></div>`);
+  const rate = (a, b) => a + b ? Math.round(a / (a + b) * 100) + ' % vellykket' : '';
+  const out = [];
+  const kr = vm('Kriminalitet (v/m)'), bt = vm('Biltyveri (v/m)'), fc = vm('Fight club (v/t)');
+  if (kr) out.push(tile(nf.format(kr[0]), 'kriminaliteter', rate(kr[0], kr[1])));
+  if (bt) out.push(tile(nf.format(bt[0]), 'biltyverier', rate(bt[0], bt[1])));
+  if (info['Utpressinger (v)']) out.push(tile(esc(info['Utpressinger (v)']), 'utpressinger'));
+  if (fc) out.push(tile(`${nf.format(fc[0])}–${nf.format(fc[1])}`, 'Fight club', Math.round(fc[0] / (fc[0] + fc[1]) * 100) + ' % seier'));
+  if (info['Drap']) out.push(tile(esc(info['Drap']), 'drap', info['Blitt drept'] ? 'drept ' + esc(info['Blitt drept']) + ' ganger' : ''));
+  if (info['Ant. ganger i fengsel']) out.push(tile(esc(info['Ant. ganger i fengsel']), 'ganger i fengsel', info['Ant. betalt ut i fengsel'] ? esc(info['Ant. betalt ut i fengsel']) + ' betalt ut' : ''));
+  if (info['Ant. utbrytninger i fengsel']) out.push(tile(esc(info['Ant. utbrytninger i fengsel']), 'utbrytninger', info['Penger brukt på utbryting'] ? money(numOf(info['Penger brukt på utbryting'])) + ' brukt' : ''));
+  if (info['Lotto vinn']) out.push(tile(esc(info['Lotto vinn']), 'lottogevinster'));
+  if (info['5-korts poker (tot)']) out.push(tile(esc(info['5-korts poker (tot)']), '5-korts poker'));
+  if (info['Spilletid idag']) out.push(tile(esc(info['Spilletid idag'].replace(/ \d+ s$/, '')), 'spilletid i dag'));
+  if (info['Spilletid totalt']) out.push(tile(esc(info['Spilletid totalt'].replace(/ \d+ m \d+ s$/, '')), 'spilletid totalt'));
+  if (info['Sidevisninger']) out.push(tile(esc(info['Sidevisninger']), 'sidevisninger'));
+  if (info['Banksikringstatus']) out.push(tile(esc(info['Banksikringstatus'].replace(/^Aktiv til\s*:\s*/, '')), 'banksikring aktiv til'));
+  if (info['Registrert']) out.push(tile(esc(info['Registrert'].split(' ')[0]), 'registrert'));
+  $('stats').innerHTML = `<div class="ch"><h2>Statistikk</h2><span>fra Min side i spillet</span></div><div class="kv">${out.join('')}</div>`;
+}
+let achN = Number(localStorage.getItem('achN') || 6);
+document.addEventListener('click', e => { const b = e.target.closest('[data-achn]'); if (!b) return;
+  achN = Number(b.dataset.achn); localStorage.setItem('achN', achN); renderAch(curProf()); });
+// «Enklest å gjennomføre»: grovt anslag på tid igjen per mål. Minutter per enhet; ventetider lært fra «Min side».
+let achView = localStorage.getItem('achView') || 'easy';
+const cdSeen = JSON.parse(localStorage.getItem('cdSeen') || '{}');   // lengste ventetid sett per handling (sek)
+const cdMin = (label, dflt) => Math.max(cdSeen[label] || 0, dflt) / 60;
+const ACH_RULES = [
+  // [kategorinavn (regex), hvordan, minutter per enhet (tall eller funksjon), enhet, nøkkel for nøyaktig antall i «Diverse info»]
+  [/^Kriminalitet - maks/, 'slow', 90, '%-poeng'],
+  [/^Kriminalitet$/, 'cd', () => cdMin('Kriminalitet', 120), 'kriminaliteter', 'Kriminalitet (v/m)'],
+  [/^Utpressing$/, 'cd', () => cdMin('Utpressing', 45), 'utpressinger', 'Utpressinger (v)'],
+  [/^Biltyveri$/, 'cd', () => cdMin('Biltyveri', 100), 'biltyverier', 'Biltyveri (v/m)'],
+  [/^Spilletid$/, 'time', 60, 'timer'],
+  [/^Online Streak$/, 'time', 1440, 'dager'],
+  [/^Stemmeserie$/, 'time', 1440, 'runder'],
+  [/^Sesong$/, 'time', 1440, 'dager'],
+  [/^Wanted$/, 'time', 1, 'min'],
+  [/^Forum$/, 'count', 1, 'innlegg'],
+  [/^Fengsel$/, 'count', 2, 'utbrytninger', 'Ant. utbrytninger i fengsel'],
+  [/^Privatklinikk Raid$/, 'count', 30, 'raids'],
+  [/^Crates$/, 'count', 60, 'crates'],
+  [/^Frakt av narkotika$/, 'count', 40, 'turer'],
+  [/^Skytetrening$/, 'count', 180, 'våpen'],
+  [/^Drap/, 'count', 240, 'drap', 'Drap'],
+  [/^Fight club$/, 'count', 1440, 'level'],
+];
+const LUCK = /^(Blackjack|Lotto|5-korts poker|Slot Machine|Privatklinikk Vellykkede)/;
+function parseAmt(x) {
+  const m = String(x || '').trim().match(/^([\d.,]+)\s*([KkMm%]?)/); if (!m) return null;
+  let v = parseFloat(m[1].replace(',', '.')); if (/k/i.test(m[2])) v *= 1e3; if (/m/i.test(m[2])) v *= 1e6; return v;
+}
+const fmtMin = m => m < 60 ? `${Math.max(1, Math.round(m))} min` : m < 1440 ? `${Math.floor(m / 60)} t${m % 60 >= 1 ? ' ' + Math.round(m % 60) + ' min' : ''}` : `${Math.round(m / 1440)} d`;
+function easiest(cats, info) {
+  const out = [], luck = [];
+  for (const c of cats) {
+    const it = c.items.find(i => !i.done); if (!it) continue;
+    if (LUCK.test(c.name)) { luck.push(c.name); continue; }
+    const rule = ACH_RULES.find(r => r[0].test(c.name)); if (!rule || !it.progress) continue;
+    const [cur0, tgt] = it.progress.split('/').map(parseAmt); if (tgt == null) continue;
+    let cur = cur0;
+    if (rule[4] && info && info[rule[4]] != null) cur = parseAmt(String(info[rule[4]]).replace(/\s/g, '')) ?? cur;   // nøyaktig tall fra Diverse info
+    const left = Math.max(0, tgt - cur);
+    const per = typeof rule[2] === 'function' ? rule[2]() : rule[2];
+    out.push({c, it, left, unit: rule[3], kind: rule[1], mins: left * per, per});
+  }
+  out.sort((a, b) => a.mins - b.mins);
+  return {out, luck};
+}
+// Krav og status per achievement: målet fra spillet, hva du har nå, og forklaringen fra spillets FAQ / Wanted-side
+const ACH_FAQ = [[/^Online Streak/, 'onlineStreak'], [/^Kriminalitet/, 'crime'], [/^Skytetrening|^Drap - /, 'weaponsTraining'],
+  [/^Fight club/, 'fightclub'], [/^Privatklinikk/, 'privateClinicRaid'], [/^Crates/, 'crates'], [/^Frakt av narkotika/, 'drugTrafficking'],
+  [/^Slot Machine/, 'slotMachine'], [/^Drap$/, 'killEXP'], [/^Wanted/, 'wanted'], [/^Sesong/, 'bunker']];
+const stars = n => n > 0 ? '★'.repeat(n) : 'ingen stjerner';
+function achReq(c, it, p) {
+  const faqId = (ACH_FAQ.find(r => r[0].test(c.name)) || [])[1];
+  const sec = faqId && p.faq_sections && p.faq_sections[faqId];
+  const now = [];
+  if (it.progress) now.push(`Fremdrift: <b>${esc(it.progress)}</b>`);
+  if (/^Wanted/.test(c.name) && p.wanted) {
+    const need = (it.desc.match(/★+/) || [''])[0].length;
+    now.push(`Wanted nå: <b>${stars(p.wanted.level)}</b>${p.wanted.level ? ` (${p.wanted.chance} % sjanse for fengsel)` : ''}${need ? ` · krav: ${'★'.repeat(need)} eller mer sammenhengende` : ''}`);
+  }
+  if (/^Fight club/.test(c.name) && state?.gm?.fighter?.level != null) now.push(`FC-level nå: <b>${state.gm.fighter.level}</b>`);
+  if (/^Spilletid/.test(c.name) && p.info?.['Spilletid totalt']) now.push(`Spilletid: <b>${esc(p.info['Spilletid totalt'])}</b>`);
+  if (/^Drap$/.test(c.name) && p.info?.['Drap']) now.push(`Drap: <b>${esc(p.info['Drap'])}</b>`);
+  if (/^Fengsel/.test(c.name) && p.info?.['Ant. utbrytninger i fengsel']) now.push(`Utbrytninger: <b>${esc(p.info['Ant. utbrytninger i fengsel'])}</b>`);
+  const link = sec ? `https://gambinomafia.no/${sec.link || '?side=faq#' + faqId}` : null;
+  return `<details class="req"><summary>Krav og status</summary>
+    <p><b>Krav:</b> ${esc(it.desc)}</p>
+    ${now.length ? `<p>${now.join(' · ')}</p>` : ''}
+    ${sec ? `<p class="muted-s">${esc(sec.text.length > 420 ? sec.text.slice(0, 420).replace(/\s+\S*$/, '') + ' …' : sec.text)} <a href="${link}" target="_blank" rel="noopener">Les mer i spillet →</a></p>` : `<p class="muted-s">Spillets FAQ har ikke et eget avsnitt om dette.</p>`}
+  </details>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-achv]'); if (!b) return;
+  achView = b.dataset.achv; localStorage.setItem('achView', achView); renderAch(curProf()); });
+const curProf = () => state?.gm?.game?.profile ? {...state.gm.game.profile, faq_sections: state.gm.game.faq || null} : null;
+function renderAch(p) {
+  const cats = p && p.achievements;
+  $('ach').hidden = !cats || !cats.length;
+  if ($('ach').hidden) return;
+  const done = cats.reduce((t, c) => t + c.done, 0), total = cats.reduce((t, c) => t + c.total, 0);
+  const next = [];
+  for (const c of cats) { const it = c.items.find(i => !i.done); if (it && it.pct != null) next.push({c, it}); }
+  next.sort((a, b) => b.it.pct - a.it.pct);
+  $('ach').innerHTML = `<div class="ch"><h2>Achievements</h2><span>${done} av ${total} · ${cats.filter(c => c.done === c.total).length} kategorier fullført</span></div>
+    ${bar(done / total * 100)}
+    <div class="gopts" style="margin:12px 0 4px">
+      <span class="seg-btns">${[['easy', 'Enklest å gjennomføre'], ['near', 'Nærmest i %']].map(([v, l]) => `<button type="button" data-achv="${v}" aria-pressed="${achView === v}">${l}</button>`).join('')}</span>
+      <span class="seg-btns">${[3, 6, 10].map(n => `<button type="button" data-achn="${n}" aria-pressed="${achN === n}">${n}</button>`).join('')}</span>
+    </div>
+    ${achView === 'easy' ? (() => { const {out, luck} = easiest(cats, p.info); return `<ul class="alist">${out.slice(0, achN).map(({c, it, left, unit, kind, mins, per}) => `<li>
+      <div class="t"><span><b>${esc(c.name)}</b>${/^#\d+ - /.test(it.title) && !it.title.includes(c.name) ? ' · ' + esc(it.title.replace(/^#\d+ - /, '')) : ''}</span><span>${kind === 'time' ? '' : '≈ '}${fmtMin(mins)}</span></div>
+      ${bar(it.pct)}<div class="d">${esc(it.desc)}</div>
+      <div class="d">${nf.format(Math.ceil(left))} ${unit} igjen${kind === 'cd' ? ` · ${mmss(per * 60)} ventetid` : ''} · premie ${esc(it.prize)}</div>${achReq(c, it, p)}</li>`).join('')}</ul>
+      <p class="muted-s" style="margin:8px 0 0">Tiden er et grovt anslag: ventetiden for Kriminalitet, Utpressing og Biltyveri, og omtrentlige minutter per gang for resten.${luck.length ? ` Flaks, ikke tatt med: ${esc(luck.join(', '))}.` : ''}</p>`; })() : ''}
+    <ul class="alist" ${achView === 'easy' ? 'hidden' : ''}>${next.slice(0, achN).map(({c, it}) => `<li>
+      <div class="t"><span><b>${esc(c.name)}</b> ${esc(it.title.replace(/^#\d+ - /, '').replace(c.name, '').trim() ? '· ' + it.title.replace(/^#\d+ - /, '') : '')}</span><span>${esc(it.progress || '')}</span></div>
+      ${bar(it.pct)}<div class="d">${esc(it.desc)} · premie ${esc(it.prize)}</div>${achReq(c, it, p)}</li>`).join('')}</ul>
+    <details style="margin-top:10px"><summary>Alle kategorier</summary><div class="acats">${cats.map(c => {
+      const it = c.items.find(i => !i.done);
+      return `<div><div class="t"><span>${esc(c.name)}</span><span class="${c.done === c.total ? 'win' : 'muted'}">${c.done}/${c.total}</span></div>${bar(c.done / c.total * 100, c.done === c.total)}${it ? `<div class="muted-s">${esc(it.progress || it.desc)}</div>` : ''}</div>`;
+    }).join('')}</div></details>`;
+}
+
+// ---------- Ratinghistorikk: regnes bakover fra nåværende rating med endringene per kamp ----------
+const tsMs = ts => new Date(ts.replace(' ', 'T')).getTime();
+function ratingSeries() {
+  if (!state || state.rating == null) return [];
+  const out = []; let r = state.rating;
+  for (const f of state.recent) {                  // nyeste først
+    if (f.rating_after != null) r = f.rating_after;
+    out.push({t: tsMs(f.ts), r, f});
+    if (f.rating == null) break;                     // mangler endring: kan ikke regne lenger bakover
+    r -= f.rating;
+  }
+  return out.reverse();
+}
+let chartRange = localStorage.getItem('chartRange') || '7';
+function renderChart() {
+  const el = $('chart'); if (!el || !state) return;
+  $('chartOpts').innerHTML = `<span class="seg-btns" role="group">${[['1', 'I dag'], ['7', '7 dager'], ['30', '30 dager'], ['0', 'Alt']].map(([v, l]) =>
+    `<button type="button" data-cr="${v}" aria-pressed="${chartRange === v}">${l}</button>`).join('')}</span>`;
+  let pts = ratingSeries();
+  if (chartRange !== '0') {
+    const from = chartRange === '1' ? new Date().setHours(0, 0, 0, 0) : Date.now() - Number(chartRange) * 864e5;
+    pts = pts.filter(p => p.t >= from);
+  }
+  if (pts.length < 2) { el.innerHTML = '<p class="muted" style="margin:0">For få kamper i perioden til å tegne en graf.</p>'; return; }
+  const W = el.clientWidth || 800, H = el.clientHeight || 230, L = 38, R = 64, T = 12, B = 24;
+  let lo = Math.min(...pts.map(p => p.r)), hi = Math.max(...pts.map(p => p.r));
+  const next = state.rating < 580 ? 580 : 700;
+  if (next - hi <= 40) hi = Math.max(hi, next);       // vis neste mål når det er innen rekkevidde
+  const pad = Math.max(5, (hi - lo) * 0.08); lo = Math.floor((lo - pad) / 10) * 10; hi = Math.ceil((hi + pad) / 10) * 10;
+  // x etter kampnummer (jevn avstand), så pauser i spillet ikke blir tomme flater
+  const x = i => L + (W - L - R) * i / (pts.length - 1), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const step = (hi - lo) > 120 ? 50 : (hi - lo) > 50 ? 20 : 10;
+  let grid = '';
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) grid += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const refs = [[580, 'Proff'], [700, 'Mester']].filter(([v]) => v >= lo && v <= hi)
+    .map(([v, n]) => `<line class="ref" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="reflab" x="${W - R + 6}" y="${y(v) + 4}">${n} ${v}</text>`).join('');
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.r).toFixed(1)}`).join('');
+  const day = t => new Date(t).toLocaleDateString('nb-NO', {day: '2-digit', month: '2-digit'});
+  const hm = t => new Date(t).toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'});
+  const xl = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].map(i => `<text class="ax" x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${chartRange === '1' ? hm(pts[i].t) : day(pts[i].t)}</text>`).join('');
+  const last = pts[pts.length - 1];
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rating over tid, fra ${pts[0].r} til ${last.r}">
+    ${grid}${refs}
+    <path class="area" d="${d}L${x(pts.length - 1)},${H - B}L${L},${H - B}Z"/>
+    <path class="line" d="${d}"/>
+    <circle class="dot" cx="${x(pts.length - 1)}" cy="${y(last.r)}" r="4.5"/>
+    <text class="reflab" x="${x(pts.length - 1) + 8}" y="${y(last.r) + 4}" style="fill:var(--chalk)">${last.r}</text>
+    ${xl}
+    <g id="hov" style="display:none"><line class="cross" y1="${T}" y2="${H - B}"/><circle class="dot" r="4.5"/></g>
+    <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="hit"/>
+  </svg><div class="tip" id="tip" hidden></div>`;
+  const hit = el.querySelector('#hit'), hov = el.querySelector('#hov'), tip = el.querySelector('#tip');
+  hit.addEventListener('pointermove', e => {
+    const box = el.getBoundingClientRect(), px = (e.clientX - box.left) * W / box.width;
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round((px - L) / (W - L - R) * (pts.length - 1))));
+    const p = pts[i], cx = x(i), cy = y(p.r);
+    hov.style.display = ''; hov.querySelector('line').setAttribute('x1', cx); hov.querySelector('line').setAttribute('x2', cx);
+    hov.querySelector('circle').setAttribute('cx', cx); hov.querySelector('circle').setAttribute('cy', cy);
+    const w = p.f.result === 'Seier';
+    tip.hidden = false; tip.style.left = (cx / W * 100) + '%'; tip.style.top = (cy / H * box.height) + 'px';
+    tip.innerHTML = `<b>${p.r}</b> <span class="${w ? 'win' : 'loss'}">${w ? 'Seier' : 'Tap'} ${p.f.rating != null ? sign(p.f.rating) : ''}</span><br><span class="muted">${esc(p.f.opponent)} · ${day(p.t)} ${hm(p.t)}</span>`;
+  });
+  hit.addEventListener('pointerleave', () => { hov.style.display = 'none'; tip.hidden = true; });
+}
+$('chartOpts').addEventListener('click', e => {
+  const b = e.target.closest('[data-cr]'); if (!b) return;
+  chartRange = b.dataset.cr; localStorage.setItem('chartRange', chartRange); renderChart();
+});
+let rzT = null; window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(renderChart, 150); });
+
+// ---------- Denne uka: premien deles ut fredag kl. 20:00 etter høyeste liga nådd ----------
+function weekBounds() {
+  const now = new Date(), end = new Date(now);
+  end.setHours(20, 0, 0, 0);
+  end.setDate(end.getDate() + ((5 - end.getDay() + 7) % 7));
+  if (end <= now) end.setDate(end.getDate() + 7);
+  const start = new Date(end); start.setDate(start.getDate() - 7);
+  return {start: start.getTime(), end: end.getTime()};
+}
+function renderWeek() {
+  if (!state) return;
+  const {start, end} = weekBounds();
+  const pts = ratingSeries(), inWeek = pts.filter(p => p.t >= start);
+  const fs = state.recent.filter(f => tsMs(f.ts) >= start);
+  const w = fs.filter(f => f.result === 'Seier').length;
+  const before = pts.filter(p => p.t < start).pop();
+  const startR = before ? before.r : inWeek.length ? inWeek[0].r - (inWeek[0].f.rating || 0) : state.rating;
+  const peak = Math.max(state.rating ?? -1, ...inWeek.map(p => p.r));
+  const peakLeague = peak >= 700 ? 'Mester' : peak >= 580 ? 'Proff' : 'Amatør';
+  const left = Math.max(0, (end - Date.now()) / 1000);
+  const ch = state.rating != null && startR != null ? state.rating - startR : null;
+  $('week').innerHTML = `<div class="ch"><h2>Denne uka</h2><span>premie fredag kl. 20:00 · om <b data-week-end="${end}">${fmtLeft(left)}</b></span></div>
+    <div class="wk">
+      <div><b><span class="win">${w}</span>–<span class="loss">${fs.length - w}</span></b><small>kamper siden fredag</small></div>
+      <div><b class="${ch > 0 ? 'win' : ch < 0 ? 'loss' : ''}">${ch == null ? '–' : sign(ch)}</b><small>rating denne uka</small></div>
+      <div><b>${peak < 0 ? '–' : peak}</b><small>høyeste rating</small></div>
+      <div><b>${peakLeague}</b><small>høyeste liga nådd</small></div>
+    </div>
+    ${peak >= 580 && peak < 700 && state.rating < 700 ? `<p class="muted" style="font-size:13px;margin:10px 0 0">Proff er nådd denne uka og teller for premien selv om ratingen faller under 580.</p>` : ''}`;
+}
+const fmtLeft = sec => { const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d} d ${h} t` : h ? `${h} t ${m} min` : `${m} min`; };
+setInterval(() => { document.querySelectorAll('[data-week-end]').forEach(el => { el.textContent = fmtLeft(Math.max(0, (Number(el.dataset.weekEnd) - Date.now()) / 1000)); }); }, 30000);
+
+// ---------- Anbefalt neste FC-kamp: den i lobbyen som gir mest forventet rating mot målet ----------
+function renderPick() {
+  const f = state?.gm?.fighter, el = $('pick');
+  if (!f || !f.cooldowns || state.rating == null) { el.hidden = true; return; }
+  el.hidden = false;
+  const basis = goalOpt.basis, r = state.rating;
+  const target = goalOpt.target === 'auto' ? (r < 580 ? 580 : 700) : Number(goalOpt.target);
+  const tName = target === 580 ? 'Proff' : 'Mester', need = target - r;
+  const stats = new Map(oppStats(basis).map(x => [x.name, x]));
+  const lob = fcOpps(f) || [];
+  const rows = lob.map(p => ({p, s: stats.get(p.nick)})).map(x => ({...x, ev: x.s && x.s.n >= 3 ? x.s.ev : null}));
+  rows.sort((a, b) => (b.ev ?? -1e9) - (a.ev ?? -1e9));
+  const best = rows.find(x => x.ev != null && x.ev > 0);
+  const nowG = Date.now() / 1000 + (f.clock_offset || 0), left = (f.cooldowns.fightReadyAt || 0) - nowG;
+  const confined = gameG && (gameG.actionReadyMenu === false || jailedByTimers());
+  const status = confined ? '<span class="loss">du sitter inne</span>' : f.myPot ? `du ligger ute med ${money(f.myPot.stake)}`
+    : left > 0 ? `klar om <b data-pick-left>${mmss(left)}</b>` : !lob.length ? 'ingen ute nå' : '<b class="win">du kan slåss nå</b>';
+  el.classList.toggle('go', !!(!confined && !f.myPot && left <= 0 && best));
+  const fl = ev => need > 0 && ev > 0 ? Math.ceil(need / ev) : null;
+  let body;
+  if (best) {
+    const s = best.s;
+    body = `<div class="pick"><div class="who">${esc(best.p.nick)}${best.p.revengeForMe ? ' <span class="tag r">hevn</span>' : ''}</div>
+      <div class="ev win">${sign1(best.ev)}</div>
+      <div class="why">${pct(s.p)} seier i ${s.n} kamper mot ${esc(best.p.nick)} · rating ${best.p.rating} · innsats ${money(best.p.stake)}${fl(best.ev) ? ` · ≈ ${fl(best.ev)} slike kamper til ${tName}` : need <= 0 ? ` · ${tName} er nådd` : ''}</div></div>`;
+  } else {
+    const top = [...stats.values()].filter(x => x.n >= 3 && x.ev > 0).sort((a, b) => b.ev - a.ev).slice(0, 3);
+    body = `<p style="margin:0 0 4px;font:600 22px/1.2 var(--cond)">${lob.length ? 'Ingen i lobbyen gir pluss nå' : 'Ingen ligger ute nå'}</p>
+      ${top.length ? `<p class="muted-s" style="margin:0">Se etter: ${top.map(x => `${esc(x.name)} (${sign1(x.ev)})`).join(', ')}</p>` : ''}`;
+  }
+  const others = rows.filter(x => x !== best);
+  el.innerHTML = `<div class="ch"><h2>Anbefalt neste kamp</h2><span>${status} · mål ${tName} ${target}${need > 0 ? `, ${need} igjen` : ''}</span></div>
+    ${body}
+    ${others.length ? `<div class="alts">${others.map(x => `<span class="alt ${x.ev != null && x.ev < 0 ? 'bad' : ''}">${esc(x.p.nick)} <b class="${x.ev > 0 ? 'win' : x.ev < 0 ? 'loss' : 'muted'}">${x.ev == null ? (x.s ? 'få kamper' : 'aldri møtt') : sign1(x.ev)}</b></span>`).join('')}</div>` : ''}
+    <p class="muted-s" style="margin:10px 0 0">Forventet rating per kamp ut fra ${basis ? `de siste ${basis} kampene` : `alle kampene`} mot hver (minst 3). Mål og grunnlag endres i «Veien til».</p>`;
+}
+setInterval(() => { const b = document.querySelector('[data-pick-left]'); if (!b || !state?.gm?.fighter) return;
+  const f = state.gm.fighter, l = (f.cooldowns.fightReadyAt || 0) - (Date.now() / 1000 + (f.clock_offset || 0));
+  if (l > 0) b.textContent = mmss(l); else renderPick(); }, 1000);
+
 // ---------- Veien til Proff/Mester: hvem gir mest rating nå ----------
 const GOAL_DEF = {target: 'auto', basis: 20, scope: 'all', sortBy: 'ev'};
 let goalOpt = {...GOAL_DEF, ...JSON.parse(localStorage.getItem('goalOpt') || '{}')};
@@ -579,7 +1013,7 @@ function renderGoal() {
 $('goal').addEventListener('click', e => {
   const b = e.target.closest('[data-go]');
   if (b) { goalOpt[b.dataset.go] = /^\d+$/.test(b.dataset.v) ? Number(b.dataset.v) : b.dataset.v;
-    localStorage.setItem('goalOpt', JSON.stringify(goalOpt)); return renderGoal(); }
+    localStorage.setItem('goalOpt', JSON.stringify(goalOpt)); renderPick(); return renderGoal(); }
   const li = e.target.closest('li[data-name]');
   if (li) { oppFilter = li.dataset.name; showAll = true; renderTable(); renderRecent();
     document.querySelector('.s-recent').scrollIntoView({behavior: 'smooth', block: 'start'}); }
@@ -737,13 +1171,15 @@ function flashTitle(text) {
   if (!document.hidden) setTimeout(() => { clearInterval(titleTimer); document.title = baseTitle; }, 8000);
 }
 // Sitter inne: strømmen (actionReadyMenu) ELLER «Min side» (Fengsel/Sykehus teller ned, «I fengsel» o.l.)
-function isConfined() {
-  if (!gameG || gameG.actionReadyMenu == null) return true;   // ingen live-data ennå: ikke varsle på gjetning
-  if (gameG.actionReadyMenu === false) return true;
-  const tm = gameG.timers;
+function jailedByTimers() {
+  const tm = gameG && gameG.timers;
   if (!tm || !tm.items) return false;
   return tm.items.some(it => (/^(Fengsel|Sykehus)/.test(it.label) && it.waiting && it.sec != null && tm.fetched + it.sec > Date.now() / 1000)
     || /^i (fengsel|sykehus|bunker)/i.test(it.rest || ''));
+}
+function isConfined() {
+  if (!gameG || (gameG.actionReadyMenu == null && !gameG.timers)) return true;   // ingen data ennå: ikke varsle på gjetning
+  return gameG.actionReadyMenu === false || jailedByTimers();
 }
 // Kamp/trening-varsel: vent 4 s og sjekk på nytt, så en fersk fengsling rekker å komme fra strømmen
 function notifyFc(id, title, body, kind) {
@@ -779,14 +1215,21 @@ function timerState(it, fetched, ready) {
   return {on: false, txt: it.rest || '–'};
 }
 function timerChips(tm, ready, confined) {
-  return tm.items.filter(it => !/^FC /i.test(it.label) && shown(chipKey(it.label))).map(it => {
+  return tm.items.filter(it => !/^FC /i.test(it.label) && (editing || shown(chipKey(it.label)))).map(it => hk(chipKey(it.label), (() => {
     const st = timerState(it, tm.fetched, ready);
     const jail = /^(Fengsel|Sykehus)/.test(it.label) && it.waiting;
     const blocked = confined && TIMER_KEYS[it.label] && !jail;
-    const cls = jail ? 'gact bad' : blocked ? 'gact' : st.on && !st.calm ? 'gact on' : 'gact';
+    const actionLike = TIMER_KEYS[it.label] || it.sec != null || /^Daglig oppdrag/.test(it.label);
+    const cls = jail ? 'gact bad' : blocked ? 'gact wait' : st.on && !st.calm ? 'gact on' : actionLike ? 'gact wait' : 'gact';
     if (/ - /.test(it.label) && !it.rest && !TIMER_KEYS[it.label]) { const [a, ...b] = it.label.split(' - '); return `<span class="gact" data-timer="${esc(a)}">${esc(a)}<b>${esc(b.join(' - '))}</b></span>`; }
     return `<span class="${cls}" data-timer="${esc(it.label)}"${st.until ? ` data-until="${st.until}"` : ''}>${esc(it.label)}${blocked ? '<b>sperret</b>' : st.txt ? `<b>${esc(st.txt)}</b>` : ''}</span>`;
-  }).join('');
+  })())).join('');
+}
+// Den i lobbyen som gir mest forventet rating (siste 20 mot hver, minst 3 kamper)
+function bestInLobby() {
+  const lob = fcOpps(state?.gm?.fighter); if (!lob || !lob.length || !state) return null;
+  const names = new Set(lob.map(p => p.nick));
+  return oppStats(20).filter(x => names.has(x.name) && x.n >= 3 && x.ev != null).sort((a, b) => b.ev - a.ev)[0] || null;
 }
 // Motstandere du faktisk kan utfordre nå (lobbyen fra spillet, uten de som er sperret for deg)
 const fcOpps = f => (f && f.lobby ? f.lobby.filter(p => !p.blocked) : null);
@@ -803,24 +1246,25 @@ function fcChips(confined) {
   const cd = f.cooldowns, d = f.daily || {}, nowG = Date.now() / 1000 + (f.clock_offset || 0);
   const opps = fcOpps(f);
   const chip = (key, label, readyAt, over) => {
-    if (confined) return `<span class="gact">${label}<b class="muted">sperret</b></span>`;
-    if (over) return `<span class="gact">${label}<b class="muted">ferdig i dag</b></span>`;
+    if (confined) return `<span class="gact wait">${label}<b class="muted">sperret</b></span>`;
+    if (over) return `<span class="gact wait">${label}<b class="muted">ferdig i dag</b></span>`;
     if (key === 'fight' && f.myPot) return `<span class="gact on" title="Du ligger ute i lobbyen og venter på utfordrer">${label}<b>ligger ute</b><small>${money(f.myPot.stake)}</small></span>`;
     const left = (readyAt || 0) - nowG;
     const noOpp = key === 'fight' && opps && opps.length === 0;
     const on = left <= 0 && !noOpp;
     const txt = left > 0 ? mmss(left) : noOpp ? 'ingen ute' : 'Klar!';
-    return `<span class="gact ${on ? 'on' : ''}" data-fc="${key}">${label}<b>${txt}</b>${key === 'fight' && on && opps ? `<small>${oppText(opps.length)}</small>` : ''}</span>`;
+    const best = key === 'fight' && on ? bestInLobby() : null;
+    return `<span class="gact ${on ? 'on' : 'wait'}" data-fc="${key}">${label}<b>${txt}</b>${key === 'fight' && on && opps ? `<small>${oppText(opps.length)}${best ? ` · best: ${esc(best.name)} ${sign1(best.ev)}` : ''}</small>` : ''}</span>`;
   };
   const trainOver = d.trainingsLeft != null && d.trainingsLeft <= 0;
   // Noen utfordret potten din: vises i 5 min etter kampen
   let def = '';
   const lastDef = (state?.recent || []).find(x => x.role === 'Forsvar');
-  if (shown('Utfordret') && lastDef && Date.now() - new Date(lastDef.ts.replace(' ', 'T')).getTime() < 5 * 60000) {
+  if (lastDef && Date.now() - new Date(lastDef.ts.replace(' ', 'T')).getTime() < 5 * 60000) {
     const w = lastDef.result === 'Seier';
     def = `<span class="gact ${w ? 'on' : 'bad'}" title="${esc(lastDef.opponent)} utfordret deg kl. ${lastDef.ts.split(' ')[1]}">Utfordret av ${esc(lastDef.opponent)}<b>${w ? 'Seier' : 'Tap'}${lastDef.rating != null ? ' ' + sign(lastDef.rating) : ''}</b></span>`;
   }
-  return def + (shown('FC kamp') ? chip('fight', 'FC kamp', cd.fightReadyAt, false) : '') + (shown('FC trening') ? chip('train', 'FC trening', cd.trainReadyAt, trainOver) : '');
+  return (def ? hk('Utfordret', def) : '') + hk('FC kamp', chip('fight', 'FC kamp', cd.fightReadyAt, false)) + hk('FC trening', chip('train', 'FC trening', cd.trainReadyAt, trainOver));
 }
 const COUNTERS = {prison: ['Fengsel', 'spiller inne', 'spillere inne'], hospital: ['Sykehus', 'spiller innlagt', 'spillere innlagt'],
   pokerRounds: ['5-korts poker', 'åpen runde', 'åpne runder'], hitlist: ['Hitlist', 'oppdrag', 'oppdrag'],
@@ -838,15 +1282,20 @@ const ago = t => { if (!t) return ''; const m = Math.floor((Date.now() / 1000 - 
   return m < 1 ? 'nå' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} t ${m % 60} min`; };
 function renderGame(g) {
   gameG = g || null;
+  if (g && g.timers && g.timers.items && Date.now() / 1000 - g.timers.fetched < 20) {
+    let ch = false;
+    for (const it of g.timers.items) if (it.sec != null && TIMER_KEYS[it.label] && it.sec > (cdSeen[it.label] || 0) && it.sec < 1800) { cdSeen[it.label] = it.sec; ch = true; }
+    if (ch) localStorage.setItem('cdSeen', JSON.stringify(cdSeen));
+  }
   $('gameBox').hidden = !g;
   if (!g) return;
   const r = g.actionReady || {}, since = g.since || {};
-  const confined = g.actionReadyMenu === false || (g.actionReadyMenu != null && isConfined());
+  const confined = g.actionReadyMenu === false || jailedByTimers();
   const tm = g.timers && g.timers.items ? g.timers : null;
   const acts = fcChips(confined) + (tm ? timerChips(tm, r, confined) : ACTS.filter(([k]) => k in r).map(([k, label]) => {
     const on = !!r[k] && !confined, t = since[k];
-    if (confined) return `<span class="gact" title="Sperret inne">${label}<b class="muted">sperret</b></span>`;
-    return `<span class="gact ${on ? 'on' : ''}" title="${t ? (on ? 'Klar i ' : 'Ikke klar i ') + ago(t) : ''}">${label}<b>${on ? 'Klar!' : '–'}</b>${on && t ? `<small>${ago(t)}</small>` : ''}</span>`;
+    if (confined) return `<span class="gact wait" title="Sperret inne">${label}<b class="muted">sperret</b></span>`;
+    return `<span class="gact ${on ? 'on' : 'wait'}" title="${t ? (on ? 'Klar i ' : 'Ikke klar i ') + ago(t) : ''}">${label}<b>${on ? 'Klar!' : '–'}</b>${on && t ? `<small>${ago(t)}</small>` : ''}</span>`;
   }).join(''));
   const alerts = [];
   if (confined) {
@@ -878,8 +1327,8 @@ function renderGame(g) {
     }
   }
   const td = g.cash_today;
-  const stat = (k, html) => shown(k) ? html : '';
-  const anyStat = GSTATS.some(([k]) => shown(k));
+  const stat = (k, html) => hk(k, html);
+  const anyStat = editing || GSTATS.some(([k]) => shown(k));
   $('gameBox').innerHTML = `<div class="ch"><h2>Akkurat nå</h2><span>${g.cashStatus ? esc(g.cashStatus) + ' · ' : ''}${g.city ? 'By: ' + esc(g.city) + ' · ' : ''}oppdatert ${ago(g.seen) === 'nå' || !g.seen ? 'nå' : ago(g.seen) + ' siden'}</span></div>
     <div class="gstats" ${anyStat ? '' : 'hidden'}>
       ${stat('hand', `<div><b>${money(g.cashHand)}</b><small>på hånd</small></div>`)}
@@ -893,8 +1342,131 @@ function renderGame(g) {
     ${alerts.length ? `<div class="galerts">${alerts.join('')}</div>` : ''}`;
 }
 setInterval(() => { if (gameG && !document.hidden) renderGame(gameG); }, 15000);
+// ---------- Tilpass rett på siden: skjul/fell sammen kort, skru av enkelttall ----------
+let editing = false;
+let collapsed = new Set(JSON.parse(localStorage.getItem('gmCollapsed') || '[]'));
+const saveHide = () => localStorage.setItem('gmHide', JSON.stringify([...gHide]));
+const secName = k => (SECTIONS.find(x => x[0] === k) || [k, k])[1];
+// Merk et element som kan skrus av/på i Tilpass-modus (skjult = tomt utenfor Tilpass, gjennomstreket i Tilpass)
+function hk(key, html) {
+  if (!shown(key) && !editing) return '';
+  return html.replace(/^(\s*<\w+)/, `$1 data-hk="${esc(key)}"${shown(key) ? '' : ' data-hid="1"'}`).replace(/data-hid="1"( class=")?/, (m, c) => c ? 'class="hid ' : 'class="hid"');
+}
+const CARD_KIND = {now: ['game', 'Spillet'], profile: ['game', 'Spillet'], ach: ['game', 'Spillet'], stats: ['game', 'Spillet']};
+function decorateCards() {
+  document.querySelectorAll('.card[data-sec]').forEach(card => {
+    const k = card.dataset.sec, head = card.querySelector(':scope > .ch');
+    card.classList.toggle('collapsed', collapsed.has(k));
+    if (!head || head.querySelector('.cardctl')) { const b = head && head.querySelector('[data-col]'); if (b) b.textContent = collapsed.has(k) ? '▸' : '▾'; return; }
+    head.insertAdjacentHTML('beforeend', `<span class="cardctl"><button type="button" class="mv" data-mv="${k}" data-dir="-1" title="Flytt opp">↑</button><button type="button" class="mv" data-mv="${k}" data-dir="1" title="Flytt ned">↓</button><button type="button" data-col="${k}" title="Fell sammen / åpne">${collapsed.has(k) ? '▸' : '▾'}</button><button type="button" class="x" data-hide="${k}" title="Skjul kortet">×</button></span>`);
+  });
+  document.querySelectorAll('.zone > [data-sec]').forEach(el => { el.draggable = editing; });
+  zones().forEach(z => z.classList.toggle('empty', ![...z.children].some(c => c.dataset.sec && !c.classList.contains('off') && !c.hidden)));
+  document.querySelectorAll('.zrow').forEach(r => r.classList.toggle('solo', !editing && [...r.children].some(z => z.classList.contains('empty'))));
+  const top = document.querySelector('header.top');
+  if (top && !top.querySelector('.cardctl')) top.insertAdjacentHTML('beforeend', '<span class="cardctl topctl"><button type="button" class="mv" data-mv="fchead" data-dir="-1" title="Flytt opp">↑</button><button type="button" class="mv" data-mv="fchead" data-dir="1" title="Flytt ned">↓</button><button type="button" class="x" data-hide="fchead" title="Skjul FC-rating og belte">×</button></span>');
+  // hvert kort viser hvilken del av spillet det hører til (i stedet for gruppeoverskrifter)
+  document.querySelectorAll('[data-sec]').forEach(card => {
+    const head = card.matches('header.top') ? card : card.querySelector(':scope > .ch');
+    if (!head || head.querySelector(':scope > .kind')) return;
+    const [cls, txt] = CARD_KIND[card.dataset.sec] || ['fc', 'Fight club'];
+    head.insertAdjacentHTML('afterbegin', `<span class="kind ${cls}">${txt}</span>`);
+  });
+  const hidden = SECTIONS.filter(([k]) => !shown('sec:' + k));
+  $('hiddenBar').hidden = !hidden.length;
+  const hb = hidden.length ? `Skjult: ${hidden.map(([k, l]) => `<button class="chip" type="button" data-show-sec="${k}">+ ${esc(l)}</button>`).join('')}` : '';
+  if ($('hiddenBar').dataset.v !== hb) { $('hiddenBar').dataset.v = hb; $('hiddenBar').innerHTML = hb; }  // unngå evig løkke med MutationObserver
+}
+// ---------- Flytte kort: dra og slipp, eller ↑ ↓ (lagres som rekkefølge per sone) ----------
+const zones = () => [...document.querySelectorAll('.zone[data-zone]')];
+function saveLayout() {
+  const lay = {};
+  zones().forEach(z => { lay[z.dataset.zone] = [...z.children].filter(c => c.dataset.sec).map(c => c.dataset.sec); });
+  localStorage.setItem('gmLayout', JSON.stringify(lay));
+}
+function applyLayout() {
+  let lay; try { lay = JSON.parse(localStorage.getItem('gmLayout') || 'null'); } catch { lay = null; }
+  if (!lay) return;
+  for (const z of zones()) for (const k of lay[z.dataset.zone] || []) {
+    const el = document.querySelector(`.zone [data-sec="${k}"]`); if (el) z.appendChild(el);
+  }
+}
+applyLayout();
+function moveCard(k, dir) {
+  const el = document.querySelector(`.zone [data-sec="${k}"]`); if (!el) return;
+  const zs = zones(), zi = zs.indexOf(el.parentElement);
+  const sib = [...el.parentElement.children].filter(c => c.dataset.sec && !c.classList.contains('off'));
+  const i = sib.indexOf(el);
+  if (dir < 0 && i > 0) sib[i - 1].before(el);
+  else if (dir > 0 && i < sib.length - 1) sib[i + 1].after(el);
+  else if (dir < 0 && zi > 0) zs[zi - 1].appendChild(el);
+  else if (dir > 0 && zi < zs.length - 1) zs[zi + 1].prepend(el);
+  saveLayout(); decorateCards(); el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+}
+let dragKey = null;
+const ph = document.createElement('div'); ph.className = 'drop-ph';
+document.addEventListener('dragstart', e => {
+  const el = editing && e.target.closest && e.target.closest('.zone > [data-sec]'); if (!el) return;
+  dragKey = el.dataset.sec; el.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragKey);
+});
+document.addEventListener('dragend', () => {
+  document.querySelectorAll('.dragging').forEach(x => x.classList.remove('dragging'));
+  document.querySelectorAll('.zone.over').forEach(x => x.classList.remove('over')); ph.remove(); dragKey = null;
+});
+document.addEventListener('dragover', e => {
+  if (!dragKey) return;
+  const z = e.target.closest && e.target.closest('.zone'); if (!z) return;
+  e.preventDefault();
+  document.querySelectorAll('.zone.over').forEach(x => x !== z && x.classList.remove('over')); z.classList.add('over');
+  const kids = [...z.children].filter(c => c.dataset.sec && !c.classList.contains('dragging') && !c.classList.contains('off'));
+  const before = kids.find(c => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+  before ? before.before(ph) : z.appendChild(ph);
+});
+document.addEventListener('drop', e => {
+  if (!dragKey) return;
+  e.preventDefault(); e.stopPropagation();
+  const el = document.querySelector(`.zone [data-sec="${dragKey}"]`);
+  if (el && ph.parentElement) ph.replaceWith(el);
+  ph.remove(); saveLayout(); decorateCards();
+}, true);
+
+let decT = null;
+new MutationObserver(() => { clearTimeout(decT); decT = setTimeout(decorateCards, 30); }).observe(document.querySelector('main'), {childList: true, subtree: true});
+function rerenderAll() { applySections(); if (state) { lastProfSig = ''; render(state); } else if (gameG) renderGame(gameG); decorateCards(); }
+function setEditing(on) {
+  editing = on; document.body.classList.toggle('editing', on); $('editBar').hidden = !on; rerenderAll();
+}
+$('editBtn').addEventListener('click', () => { if (location.hash === '#innstillinger') location.hash = ''; setEditing(true); });
+$('editDone').addEventListener('click', () => setEditing(false));
+const PRESETS = {
+  all: [],
+  compact: ['sec:profile', 'sec:ach', 'sec:stats', 'sec:chart', 'sec:week', 'sec:today', 'sec:opps', 'sec:tools', 'bank', 'bullets', 'points', 'Daglig oppdrag', 'Lotto', 'Sykehus'],
+  fc: ['sec:now', 'sec:profile', 'sec:ach', 'sec:stats'],
+  game: ['sec:fchead', 'sec:chart', 'sec:goal', 'sec:week', 'sec:today', 'sec:recent', 'sec:opps', 'sec:tools'],
+};
+document.addEventListener('click', e => {
+  const t = e.target;
+  const mv = t.closest('[data-mv]');
+  if (mv) return moveCard(mv.dataset.mv, Number(mv.dataset.dir));
+  const col = t.closest('[data-col]');
+  if (col) { const k = col.dataset.col; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); localStorage.setItem('gmCollapsed', JSON.stringify([...collapsed])); return decorateCards(); }
+  const hide = t.closest('[data-hide]');
+  if (hide) { gHide.add('sec:' + hide.dataset.hide); saveHide(); return rerenderAll(); }
+  const sh = t.closest('[data-show-sec]');
+  if (sh) { gHide.delete('sec:' + sh.dataset.showSec); saveHide(); return rerenderAll(); }
+  const pr = t.closest('[data-preset]');
+  if (pr) { gHide = new Set([...PRESETS[pr.dataset.preset], ...(pr.dataset.preset === 'all' ? [] : ['Daglig oppdrag'])]); collapsed.clear();
+    if (pr.dataset.preset === 'all' && localStorage.getItem('gmLayout') && confirm('Sette kortene tilbake på standardplassene også?')) { localStorage.removeItem('gmLayout'); saveHide(); localStorage.setItem('gmCollapsed', '[]'); return location.reload(); }
+    localStorage.setItem('gmCollapsed', '[]'); saveHide(); return rerenderAll(); }
+  if (editing) {
+    const el = t.closest('[data-hk]');
+    if (el && !t.closest('button, a, input')) { const k = el.dataset.hk; gHide.has(k) ? gHide.delete(k) : gHide.add(k); saveHide(); rerenderAll(); }
+  }
+});
+
 // ---------- Tilpass: hva som vises på hele siden (lagres i nettleseren) ----------
-const SECTIONS = [['now', 'Akkurat nå'], ['goal', 'Veien til Proff/Mester'], ['today', 'I dag i Fight club'], ['recent', 'Siste kamper'],
+const SECTIONS = [['now', 'Akkurat nå'], ['profile', 'Rank og level'], ['ach', 'Achievements'], ['stats', 'Statistikk'], ['pick', 'Anbefalt FC-kamp'], ['fchead', 'FC-rating og belte'], ['chart', 'Rating over tid'], ['goal', 'Veien til Proff/Mester'], ['week', 'Denne uka'], ['today', 'I dag i Fight club'], ['recent', 'Siste kamper'],
   ['opps', 'Motstandere'], ['tools', 'Legg til kamper']];
 function applySections() {
   document.querySelectorAll('[data-sec]').forEach(el => el.classList.toggle('off', !shown('sec:' + el.dataset.sec)));
@@ -918,7 +1490,9 @@ $('setView').addEventListener('change', e => {
 });
 $('resetView').addEventListener('click', () => {
   if (!confirm('Tilbakestille visningen i denne nettleseren?')) return;
-  gHide = new Set(HIDE_DEFAULT); localStorage.removeItem('gmHide'); localStorage.removeItem('goalOpt');
+  gHide = new Set(HIDE_DEFAULT); ['gmHide', 'goalOpt', 'gmCollapsed', 'achN', 'chartRange', 'gmLayout'].forEach(k => localStorage.removeItem(k));
+  location.reload(); return;
+  collapsed.clear();
   goalOpt = {...GOAL_DEF}; applySections(); renderSettingsView(); if (state) render(state);
 });
 function renderAccount() {
@@ -1014,7 +1588,7 @@ setInterval(() => {
   for (const [k, left] of [['fight', fl], ['train', tl]]) {
     const el = document.querySelector(`[data-fc="${k}"]`); if (!el) continue;
     const empty = k === 'fight' && noOpp;
-    el.classList.toggle('on', left <= 0 && !empty);
+    el.classList.toggle('on', left <= 0 && !empty); el.classList.toggle('wait', !(left <= 0 && !empty));
     el.querySelector('b').textContent = left > 0 ? mmss(left) : empty ? 'ingen ute' : 'Klar!';
   }
   if (t && t.textContent !== 'Ferdig') { if (tl > 0) t.textContent = mmss(tl); else if (t.textContent !== 'Klar!') renderToday(todayF); }
@@ -1023,7 +1597,8 @@ setInterval(() => {
   const fightReady = !!cd.fightReadyAt && fl <= 0 && !noOpp && !confinedNow && !todayF.myPot;
   if (!fightReady) seenWait.fight = cd.fightReadyAt || 0;      // vi har sett at du ikke var klar
   else if (seenWait.fight !== null && alertOn('fight')) {
-    notifyFc('fight-' + cd.fightReadyAt, 'FightClub kamp', 'Du kan slåss igjen!' + (opps ? ` ${oppText(opps.length)} ute.` : ''), 'fight');
+    const bst = bestInLobby();
+    notifyFc('fight-' + cd.fightReadyAt, 'FightClub kamp', 'Du kan slåss igjen!' + (opps ? ` ${oppText(opps.length)} ute.` : '') + (bst ? ` Best: ${bst.name} (${sign1(bst.ev)}).` : ''), 'fight');
   }
   const dOver = todayF.daily && todayF.daily.trainingsLeft != null && todayF.daily.trainingsLeft <= 0;
   if (cd.trainReadyAt && !dOver) {

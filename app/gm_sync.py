@@ -79,7 +79,7 @@ class GmSync:
             "next_in": max(0, int(self.next_at - time.time())) if conn and not st.get("paused") else None,
             "live": self.sse_state, "live_note": self.sse_note,
             "fighter": self._get("gm_fighter") if conn else None,
-            "game": self._game_view() if conn and self.game else None,
+            "game": self._game_view() if conn and (self.game or self.counters) else None,
         }
 
     def _status(self, **kw):
@@ -401,6 +401,9 @@ class GmSync:
                     try:
                         c = self.sync_once(full)
                         print("gm-synk:", json.dumps(c), flush=True)
+                        if not self._mypage_last and not self._mypage_timer:
+                            self._mypage_soon(1, "oppstart")  # profil, achievements og nedtellinger uten å vente på live-data
+                            threading.Timer(20, self._faq_check).start()
                     except GmError as e:
                         print("gm-synk feilet:", e, flush=True)
                         with self.lock:
@@ -579,6 +582,79 @@ class GmSync:
                           "href": htmllib.unescape(href.group(1)) if href else None})
         return items
 
+    @staticmethod
+    def parse_profile(page: str):
+        """Rank, level, statistikk («Diverse info»), familie og achievements fra «Min side». Aldri e-post."""
+        import html as H
+        txt = lambda x: " ".join(H.unescape(re.sub(r"<[^>]+>", " ", x)).split())
+        page = re.sub(r"<script.*?</script>", "", page, flags=re.S)
+        out = {}
+        # Diverse info + Familie: rader med <td>nøkkel:</td><td>verdi</td>
+        def table(title, end="</table>"):
+            i = page.find(title)
+            if i < 0:
+                return {}
+            seg = page[i:page.find(end, i)]
+            d = {}
+            pairs = []
+            for row in re.findall(r"<tr[^>]*>((?:(?!<tr).)*?)</tr>", seg, re.S):
+                cells = [txt(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+                pairs += list(zip(cells[0::2], cells[1::2]))
+            for k, v in pairs:
+                k = k.rstrip(":").strip()
+                if k and "mail" not in k.lower():
+                    d[k] = v
+            return d
+        out["info"] = table(">Diverse info<")
+        out["family"] = table(">Familie</th>", "</tbody>")
+        # Neste rank / Neste level / ranket i dag / daglig bonus
+        m = re.search(r"Neste rank.*?<b>([\d\s]+)/([\d\s]+)EXP</b>\s*til\s*<b>([^<]+)</b>", page, re.S)
+        if m:
+            out["rank_exp"] = [int(re.sub(r"\D", "", m.group(1))), int(re.sub(r"\D", "", m.group(2)))]
+            out["next_rank"] = m.group(3).strip()
+        m = re.search(r"LV:\s*(\d+):\s*<b>([\d\s]+)/([\d\s]+)EXP</b>", page)
+        if m:
+            out["level_next"] = int(m.group(1))
+            out["level_exp"] = [int(re.sub(r"\D", "", m.group(2))), int(re.sub(r"\D", "", m.group(3)))]
+        m = re.search(r"Idag har du ranket:\s*<b>([^<]+)</b>", page)
+        if m:
+            out["exp_today"] = int(re.sub(r"\D", "", m.group(1)) or 0)
+        m = re.search(r"Daglig bonus har blitt brukt idag", page)
+        out["daily_bonus_used"] = bool(m)
+        rl = page[page.find("rank-list-overview"):]
+        rl = rl[:rl.find("</table>")]
+        ranks = [(int(n), H.unescape(nm).strip(), bool(ok)) for n, nm, ok in
+                 re.findall(r'#(\d+) <b>([^<]+)</b>\s*(<span class="green">✓</span>)?', rl)]
+        done = [r for r in ranks if r[2]]
+        if done:
+            cur = max(done)
+            out["rank"] = cur[1]
+            out["rank_no"] = cur[0]
+            out["rank_total"] = len(ranks)
+        # Wanted-nivå fra sidemenyen (mangler helt når du ikke er ettersøkt)
+        m = re.search(r"wanted level på:\s*(\d+)[^\"]*?ligger på\s*(\d+)\s*%", page)
+        out["wanted"] = {"level": int(m.group(1)), "chance": int(m.group(2))} if m else {"level": 0, "chance": 0}
+        # Achievements
+        cats = []
+        for blk in page.split('<div class="achievement-category')[1:]:
+            name = re.search(r"class='title-text'>(.*?)</span>", blk, re.S)
+            cnt = re.search(r"class='completion-count'>\[(\d+)/(\d+)\]", blk)
+            if not name or not cnt:
+                continue
+            items = []
+            for it in re.split(r'<div class="achievements-container', blk)[1:]:
+                head = re.search(r"<p>(.*?)</p>(.*?)<br\s*/?>\s*Pengepremie:\s*<b>([^<]+)</b>", it, re.S)
+                if not head:
+                    continue
+                prog = re.search(r'class="progress" style="width:\s*([\d.]+)%', it)
+                ptxt = re.search(r"</div>\s*</div>\s*<span>([^<]+)</span>", it)
+                items.append({"title": txt(head.group(1)), "desc": txt(head.group(2)), "prize": txt(head.group(3)) + " €",
+                              "done": it.startswith(' complete'), "pct": float(prog.group(1)) if prog else None,
+                              "progress": txt(ptxt.group(1)) if ptxt else None})
+            cats.append({"name": txt(name.group(1)), "done": int(cnt.group(1)), "total": int(cnt.group(2)), "items": items})
+        out["achievements"] = cats
+        return out if (out["info"] or cats) else None
+
     def _mypage_check(self, reason):
         self._mypage_last = time.time()
         with self.lock:
@@ -596,6 +672,14 @@ class GmSync:
             return
         self.game["timers"] = {"fetched": time.time(), "items": items}
         self._page_counters(page)
+        try:
+            prof = self.parse_profile(page)
+        except Exception as e:  # sideoppsettet endret: hopp over, resten virker
+            print("gm-minside: klarte ikke å lese profil/achievements:", e, flush=True)
+            prof = None
+        if prof and prof != {k: v for k, v in (self.game.get("profile") or {}).items() if k != "fetched"}:
+            self.game["profile"] = {**prof, "fetched": time.time()}
+        threading.Thread(target=self._faq_check, daemon=True).start()  # gjør bare noe én gang i døgnet
         if reason != "jevnlig":
             print(f"gm-minside ({reason}):", " · ".join(i["text"] for i in items), flush=True)
         self.bump()
@@ -609,6 +693,51 @@ class GmSync:
         if c and any(self.counters.get(k) != v for k, v in c.items()):
             self.counters.update(c)
             self.bump()
+
+    # ---------- FAQ og Wanted-forklaring fra spillet (krav til achievements), hentes maks én gang i døgnet ----------
+    FAQ_IDS = ("achievements", "onlineStreak", "crime", "weaponsTraining", "fightclub", "privateClinicRaid", "crates",
+               "drugTrafficking", "slotMachine", "killEXP", "organizeKill", "hospital", "bunker")
+    _faq_busy = False
+
+    def _faq_check(self):
+        with self.lock:
+            cur = self._get("gm_faq") or {}
+            conn = self._get("gm_conn")
+        if self._faq_busy or not conn or time.time() - (cur.get("fetched") or 0) < 86400:
+            return
+        self._faq_busy = True
+        try:
+            import html as H
+            txt = lambda x: " ".join(H.unescape(re.sub(r"<[^>]+>", " ", x)).split())
+            _, page, _ = self._http(conn, "GET", "/?side=faq", accept="text/html,*/*")
+            page = re.sub(r"<script.*?</script>|<style.*?</style>", "", page, flags=re.S)
+            secs = {}
+            heads = list(re.finditer(r'<h2[^>]*id="([^"]+)"[^>]*>(.*?)</h2>', page, re.S))
+            for i, h in enumerate(heads):
+                if h.group(1) not in self.FAQ_IDS:
+                    continue
+                body = page[h.end():heads[i + 1].start() if i + 1 < len(heads) else len(page)]
+                body = re.sub(r"<table.*?</table>", " ", body, flags=re.S)
+                paras = [txt(p) for p in re.findall(r"<p[^>]*>(.*?)</p>", body, re.S)]
+                text = " ".join(p for p in paras if p)
+                secs[h.group(1)] = {"title": txt(h.group(2)), "text": text[:900]}
+            time.sleep(2)
+            _, wp, _ = self._http(conn, "GET", "/?side=wanted", accept="text/html,*/*")
+            wp = re.sub(r"<script.*?</script>|<style.*?</style>", "", wp, flags=re.S)
+            c = wp.find("Wanted level baseres")
+            if c > 0:
+                w = txt(wp[c:wp.find("</table>", c) if wp.find("</table>", c) > 0 else c + 3000])
+                w = w.split(" Wanted Bruker")[0]
+                secs["wanted"] = {"title": "Wanted", "text": w[:900], "link": "?side=wanted"}
+            with self.lock:
+                self._set("gm_faq", {"fetched": time.time(), "sections": secs})
+                self.db.commit()
+            print(f"gm-faq: {len(secs)} avsnitt lest", flush=True)
+            self.bump()
+        except GmError as e:
+            print("gm-faq feilet:", e, flush=True)
+        finally:
+            self._faq_busy = False
 
     # ---------- Narkotikahandel: varsle når alt er kjøpt i Medellin ----------
     _narko_timer = None
@@ -733,12 +862,13 @@ class GmSync:
         g = dict(self.game)
         base = self._get("gm_cash_day")  # kalles fra stats(), som allerede holder låsen
         total = (g.get("cashHand") or 0) + (g.get("cashBank") or 0)
-        if base and base.get("day") == self.now().strftime("%Y-%m-%d"):
+        if base and base.get("day") == self.now().strftime("%Y-%m-%d") and (g.get("cashHand") is not None or g.get("cashBank") is not None):
             g["cash_today"] = total - base["value"]
             g["cash_since"] = base["seen"] if base["seen"] > "00:15" else None
         g["since"] = self.game_since
         g.pop("airRaidMessageText", None) if not g.get("airRaidMessage") else None
         g["counters"] = self.counters
+        g["faq"] = (self._get("gm_faq") or {}).get("sections")
         g["seen"] = self.game_seen
         return g
 
@@ -746,6 +876,8 @@ class GmSync:
         if event in ("heartbeat",) or self.sse_state != "live":
             if event not in ("authFailed", "tooManyConnections"):
                 self._set_sse("live")
+        if event == "heartbeat" and self.watched() and time.time() - self._mypage_last > MYPAGE_EVERY:
+            self._mypage_soon(0, "jevnlig")  # også når spillet ikke sender live-data (du er ikke aktiv i spillet)
         if event == "fightClubUpdate":
             print("gm-live:", event, data[:160], flush=True)
             self.poke()
