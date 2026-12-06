@@ -440,6 +440,9 @@
 </main>
 
 <script>
+// Bytt innhold bare når HTML-en faktisk er endret, så kort som ikke har nye tall får stå i fred (ingen blinking).
+function put(el, html) { if (!el || el._h === html) return; el._h = html; el.innerHTML = html; }
+
 const $ = id => document.getElementById(id);
 const nf = new Intl.NumberFormat('nb-NO');
 const pct = v => v == null ? '–' : Math.round(v * 100) + ' %';
@@ -479,7 +482,7 @@ function render(s) {
   $('rating').firstChild.nodeValue = r ?? '–';
   $('league').textContent = r == null ? (s.gm?.connected ? 'Henter fra spillet …' : 'Koble til spillet under Innstillinger')
     : s.next_league ? `${s.league}, ${s.next_league.needed} til ${s.next_league.name}` : 'Mester';
-  $('today').innerHTML = `<span class="win">${s.today.wins}</span>–<span class="loss">${s.today.losses}</span>`;
+  put($('today'), `<span class="win">${s.today.wins}</span>–<span class="loss">${s.today.losses}</span>`);
   $('streak').textContent = Math.abs(s.streak) || '–';
   $('streak').className = s.streak > 0 ? 'win' : s.streak < 0 ? 'loss' : '';
   $('streakLabel').textContent = s.streak < 0 ? 'tap på rad' : Math.abs(s.streak) === 1 ? 'seier på rad' : 'seire på rad';
@@ -499,10 +502,10 @@ function render(s) {
   renderWeek();
   applySections();
   const gmUser = s.gm?.game?.profile?.user?.name, fcNick = s.gm?.fighter?.nick;
-  $('who').innerHTML = (gmUser ? '· ' + esc(gmUser) : '') + (fcNick && fcNick !== gmUser ? ` <span class="fcnick" title="Navnet ditt i Fight club">· FC: ${esc(fcNick)}</span>` : '');
+  put($('who'), (gmUser ? '· ' + esc(gmUser) : '') + (fcNick && fcNick !== gmUser ? ` <span class="fcnick" title="Navnet ditt i Fight club">· FC: ${esc(fcNick)}</span>` : ''));
   const g = s.gm;
-  $('liveTxt').innerHTML = !g || !g.connected ? 'ikke koblet til spillet' : g.paused ? '<span class="loss">synk stoppet</span>'
-    : g.live === 'live' ? '<b class="win">● LIVE</b> fra gambinomafia.no' : 'kobler til spillet …';
+  put($('liveTxt'), !g || !g.connected ? 'ikke koblet til spillet' : g.paused ? '<span class="loss">synk stoppet</span>'
+    : g.live === 'live' ? '<b class="win">● LIVE</b> fra gambinomafia.no' : 'kobler til spillet …');
 
   // siste kamper
   renderRecent();
@@ -527,27 +530,27 @@ function renderRecent() {
   if (oppFilter) {
     const w = all.filter(f => f.result === 'Seier').length;
     $('recentTitle').textContent = `Mot ${oppFilter}`;
-    $('recentFilter').innerHTML = `<span class="muted">${w}–${all.length - w}, ${pct(all.length ? w / all.length : null)}</span> <button class="chip" id="clearFilter" type="button">Vis alle motstandere ×</button>`;
+    put($('recentFilter'), `<span class="muted">${w}–${all.length - w}, ${pct(all.length ? w / all.length : null)}</span> <button class="chip" id="clearFilter" type="button">Vis alle motstandere ×</button>`);
   } else {
     $('recentTitle').textContent = 'Siste kamper';
-    $('recentFilter').innerHTML = `<span class="seg-btns" role="group" aria-label="Antall kamper">${RECENT_OPTS.map(n => `<button type="button" data-rn="${n}" aria-pressed="${recentN === n}">${n || 'Alle'}</button>`).join('')}</span>`;
+    put($('recentFilter'), `<span class="seg-btns" role="group" aria-label="Antall kamper">${RECENT_OPTS.map(n => `<button type="button" data-rn="${n}" aria-pressed="${recentN === n}">${n || 'Alle'}</button>`).join('')}</span>`);
   }
-  $('recent').innerHTML = list.map(f => `<li>
+  put($('recent'), list.map(f => `<li>
       <time>${fmtTs(f.ts)}</time>
       <span>${esc(f.opponent)}</span>
       <span class="meth muted">${methodText(f.method)}</span>
       <span class="rc ${f.result === 'Seier' ? 'win' : 'loss'}">${f.rating == null ? (f.result === 'Seier' ? 'S' : 'T') : sign(f.rating)}</span>
       <button class="del" data-id="${f.id}" aria-label="Slett kampen mot ${esc(f.opponent)} ${fmtTs(f.ts)}" title="Slett">×</button>
-    </li>`).join('') || '<li class="muted">Ingen kamper ennå.</li>';
+    </li>`).join('') || '<li class="muted">Ingen kamper ennå.</li>');
 }
 
 function renderTable() {
-  $('thead').innerHTML = COLS.map(c => {
+  put($('thead'), COLS.map(c => {
     const active = sort.key === c.key;
     const aria = active ? ` aria-sort="${sort.dir < 0 ? 'descending' : 'ascending'}"` : '';
     const inner = c.nosort ? c.label : `<button data-k="${c.key}">${c.label}${active ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}</button>`;
     return `<th class="${c.cls || ''}"${aria}>${c.nosort ? `<span style="display:block;padding:8px 6px">${inner}</span>` : inner}</th>`;
-  }).join('');
+  }).join(''));
   const rows = [...state.opponents].sort((a, b) => {
     if ((a.fights >= 5) !== (b.fights >= 5)) return a.fights >= 5 ? -1 : 1;
     const x = a[sort.key], y = b[sort.key];
@@ -555,7 +558,7 @@ function renderTable() {
     return sort.dir * ((x ?? -1e9) - (y ?? -1e9));
   });
   const tone = v => v >= .55 ? 'win' : v <= .45 ? 'loss' : '';
-  $('opps').innerHTML = rows.map(o => `<tr class="${o.fights < 5 ? 'few' : ''}${o.name === oppFilter ? ' sel' : ''}" data-name="${esc(o.name)}" title="Vis alle kamper mot ${esc(o.name)}">
+  put($('opps'), rows.map(o => `<tr class="${o.fights < 5 ? 'few' : ''}${o.name === oppFilter ? ' sel' : ''}" data-name="${esc(o.name)}" title="Vis alle kamper mot ${esc(o.name)}">
       <td class="name">${esc(o.name)}</td>
       <td class="c-n">${o.fights}</td>
       <td class="c-st">${o.wins}–${o.losses}</td>
@@ -563,9 +566,9 @@ function renderTable() {
       <td class="c-l20"><span class="pct ${tone(o.last20)}">${pct(o.last20)}</span></td>
       <td class="c-rk ${o.per_fight > 0 ? 'win' : o.per_fight < 0 ? 'loss' : ''}">${sign1(o.per_fight)}</td>
       <td class="c-form"><span class="form" aria-label="Siste fem: ${o.form}">${[...o.form].map(c => `<i class="${c === 'S' ? 's' : ''}"></i>`).join('')}</span></td>
-    </tr>`).join('');
+    </tr>`).join(''));
   const t = state.total;
-  $('oppsTotal').innerHTML = `<tr>
+  put($('oppsTotal'), `<tr>
       <td class="name">Alle (${rows.length})</td>
       <td class="c-n">${t.fights}</td>
       <td class="c-st">${t.wins}–${t.losses}</td>
@@ -573,7 +576,7 @@ function renderTable() {
       <td class="c-l20"></td>
       <td class="c-rk ${t.per_fight > 0 ? 'win' : t.per_fight < 0 ? 'loss' : ''}">${sign1(t.per_fight)}</td>
       <td class="c-form"></td>
-    </tr>`;
+    </tr>`);
 }
 
 $('opps').addEventListener('click', e => {
@@ -604,7 +607,7 @@ function renderProfile(p) {
   if (!p) return;
   const fam = p.family || {}, info = p.info || {};
   const rp = p.rank_exp ? p.rank_exp[0] / p.rank_exp[1] * 100 : null, lp = p.level_exp ? p.level_exp[0] / p.level_exp[1] * 100 : null;
-  $('profile').innerHTML = `<div class="ch"><h2>Rank og level</h2><span>${p.rank_no ? `rank ${p.rank_no} av ${p.rank_total}` : ''}</span></div>
+  put($('profile'), `<div class="ch"><h2>Rank og level</h2><span>${p.rank_no ? `rank ${p.rank_no} av ${p.rank_total}` : ''}</span></div>
     ${p.rank ? hk('p:rank', `<div class="prow"><div class="t"><b>${esc(p.rank)}</b><small>${p.next_rank ? 'neste: ' + esc(p.next_rank) : ''}</small></div>
       ${rp != null ? bar(rp) + `<small>${nf.format(p.rank_exp[0])} / ${nf.format(p.rank_exp[1])} EXP · ${rp.toFixed(1).replace('.', ',')} %</small>` : ''}</div>`) : ''}
     ${p.level_next ? hk('p:level', `<div class="prow"><div class="t"><b>Level ${p.level_next - 1}</b><small>til level ${p.level_next}</small></div>
@@ -613,9 +616,15 @@ function renderProfile(p) {
       ${p.exp_today != null ? hk('p:exp', `<div><b class="${p.exp_today > 0 ? 'win' : ''}">+${nf.format(p.exp_today)}</b><small>EXP i dag</small></div>`) : ''}
       ${info['Spillerplassering'] ? hk('p:place', `<div><b>#${esc(info['Spillerplassering'])}</b><small>spillerplassering</small></div>`) : ''}
       ${info['Pengeplassering'] ? hk('p:money', `<div><b>#${esc(info['Pengeplassering'])}</b><small>pengeplassering</small></div>`) : ''}
-      ${hk('p:bonus', `<div><b class="${p.daily_bonus_used ? 'muted' : 'win'}">${p.daily_bonus_used ? 'Brukt' : 'Klar!'}</b><small>daglig bonus</small></div>`)}
+      ${hk('p:bonus', (() => {
+        const pl = p.daily_bonus_play, mins = x => x >= 3600 ? `${Math.floor(x / 3600)} t ${Math.floor(x % 3600 / 60)} m` : `${Math.floor(x / 60)} m`;
+        const ready = p.daily_bonus_ready ?? (!p.daily_bonus_used && !pl);
+        const txt = p.daily_bonus_used ? 'Brukt' : ready ? 'Klar!' : pl ? `${mins(Math.max(0, pl[1] - pl[0]))} igjen` : 'Ikke klar';
+        const sub = pl && !p.daily_bonus_used && !ready ? `daglig bonus · spilt ${mins(pl[0])} av ${mins(pl[1])}` : 'daglig bonus';
+        return `<div><b class="${ready ? 'win' : 'muted'}">${txt}</b><small>${sub}</small></div>`;
+      })())}
       ${fam['Medlem av'] ? hk('p:family', `<div style="grid-column:span 2"><b>${esc(fam['Medlem av'])}</b><small>${esc(fam['Stilling'] || '')}${fam['Medlemmer (a/tot)'] ? ' · ' + esc(fam['Medlemmer (a/tot)']) + ' medlemmer' : ''}</small></div>`) : ''}
-    </div>`;
+    </div>`);
 }
 function renderStats(p) {
   const info = p && p.info;
@@ -640,7 +649,7 @@ function renderStats(p) {
   if (info['Sidevisninger']) out.push(tile(esc(info['Sidevisninger']), 'sidevisninger'));
   if (info['Banksikringstatus']) out.push(tile(esc(info['Banksikringstatus'].replace(/^Aktiv til\s*:\s*/, '')), 'banksikring aktiv til'));
   if (info['Registrert']) out.push(tile(esc(info['Registrert'].split(' ')[0]), 'registrert'));
-  $('stats').innerHTML = `<div class="ch"><h2>Statistikk</h2><span>fra Min side i spillet</span></div><div class="kv">${out.join('')}</div>`;
+  put($('stats'), `<div class="ch"><h2>Statistikk</h2><span>fra Min side i spillet</span></div><div class="kv">${out.join('')}</div>`);
 }
 let achN = Number(localStorage.getItem('achN') || 6);
 document.addEventListener('click', e => { const b = e.target.closest('[data-achn]'); if (!b) return;
@@ -727,7 +736,7 @@ function renderAch(p) {
   const next = [];
   for (const c of cats) { const it = c.items.find(i => !i.done); if (it && it.pct != null) next.push({c, it}); }
   next.sort((a, b) => b.it.pct - a.it.pct);
-  $('ach').innerHTML = `<div class="ch"><h2>Achievements</h2><span>${done} av ${total} · ${cats.filter(c => c.done === c.total).length} kategorier fullført</span></div>
+  put($('ach'), `<div class="ch"><h2>Achievements</h2><span>${done} av ${total} · ${cats.filter(c => c.done === c.total).length} kategorier fullført</span></div>
     ${bar(done / total * 100)}
     <div class="gopts" style="margin:12px 0 4px">
       <span class="seg-btns">${[['easy', 'Enklest å gjennomføre'], ['near', 'Nærmest i %']].map(([v, l]) => `<button type="button" data-achv="${v}" aria-pressed="${achView === v}">${l}</button>`).join('')}</span>
@@ -744,7 +753,7 @@ function renderAch(p) {
     <details style="margin-top:10px"><summary>Alle kategorier</summary><div class="acats">${cats.map(c => {
       const it = c.items.find(i => !i.done);
       return `<div><div class="t"><span>${esc(c.name)}</span><span class="${c.done === c.total ? 'win' : 'muted'}">${c.done}/${c.total}</span></div>${bar(c.done / c.total * 100, c.done === c.total)}${it ? `<div class="muted-s">${esc(it.progress || it.desc)}</div>` : ''}</div>`;
-    }).join('')}</div></details>`;
+    }).join('')}</div></details>`);
 }
 
 // ---------- Ratinghistorikk: regnes bakover fra nåværende rating med endringene per kamp ----------
@@ -763,14 +772,14 @@ function ratingSeries() {
 let chartRange = localStorage.getItem('chartRange') || '7';
 function renderChart() {
   const el = $('chart'); if (!el || !state) return;
-  $('chartOpts').innerHTML = `<span class="seg-btns" role="group">${[['1', 'I dag'], ['7', '7 dager'], ['30', '30 dager'], ['0', 'Alt']].map(([v, l]) =>
-    `<button type="button" data-cr="${v}" aria-pressed="${chartRange === v}">${l}</button>`).join('')}</span>`;
+  put($('chartOpts'), `<span class="seg-btns" role="group">${[['1', 'I dag'], ['7', '7 dager'], ['30', '30 dager'], ['0', 'Alt']].map(([v, l]) =>
+    `<button type="button" data-cr="${v}" aria-pressed="${chartRange === v}">${l}</button>`).join('')}</span>`);
   let pts = ratingSeries();
   if (chartRange !== '0') {
     const from = chartRange === '1' ? new Date().setHours(0, 0, 0, 0) : Date.now() - Number(chartRange) * 864e5;
     pts = pts.filter(p => p.t >= from);
   }
-  if (pts.length < 2) { el.innerHTML = '<p class="muted" style="margin:0">For få kamper i perioden til å tegne en graf.</p>'; return; }
+  if (pts.length < 2) { put(el, '<p class="muted" style="margin:0">For få kamper i perioden til å tegne en graf.</p>'); return; }
   const W = el.clientWidth || 800, H = el.clientHeight || 230, L = 38, R = 64, T = 12, B = 24;
   let lo = Math.min(...pts.map(p => p.r)), hi = Math.max(...pts.map(p => p.r));
   const next = state.rating < 580 ? 580 : 700;
@@ -788,7 +797,7 @@ function renderChart() {
   const hm = t => new Date(t).toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'});
   const xl = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].map(i => `<text class="ax" x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${chartRange === '1' ? hm(pts[i].t) : day(pts[i].t)}</text>`).join('');
   const last = pts[pts.length - 1];
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rating over tid, fra ${pts[0].r} til ${last.r}">
+  put(el, `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rating over tid, fra ${pts[0].r} til ${last.r}">
     ${grid}${refs}
     <path class="area" d="${d}L${x(pts.length - 1)},${H - B}L${L},${H - B}Z"/>
     <path class="line" d="${d}"/>
@@ -797,7 +806,7 @@ function renderChart() {
     ${xl}
     <g id="hov" style="display:none"><line class="cross" y1="${T}" y2="${H - B}"/><circle class="dot" r="4.5"/></g>
     <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="hit"/>
-  </svg><div class="tip" id="tip" hidden></div>`;
+  </svg><div class="tip" id="tip" hidden></div>`);
   const hit = el.querySelector('#hit'), hov = el.querySelector('#hov'), tip = el.querySelector('#tip');
   hit.addEventListener('pointermove', e => {
     const box = el.getBoundingClientRect(), px = (e.clientX - box.left) * W / box.width;
@@ -838,14 +847,14 @@ function renderWeek() {
   const peakLeague = peak >= 700 ? 'Mester' : peak >= 580 ? 'Proff' : 'Amatør';
   const left = Math.max(0, (end - Date.now()) / 1000);
   const ch = state.rating != null && startR != null ? state.rating - startR : null;
-  $('week').innerHTML = `<div class="ch"><h2>Denne uka</h2><span>premie fredag kl. 20:00 · om <b data-week-end="${end}">${fmtLeft(left)}</b></span></div>
+  put($('week'), `<div class="ch"><h2>Denne uka</h2><span>premie fredag kl. 20:00 · om <b data-week-end="${end}">${fmtLeft(left)}</b></span></div>
     <div class="wk">
       <div><b><span class="win">${w}</span>–<span class="loss">${fs.length - w}</span></b><small>kamper siden fredag</small></div>
       <div><b class="${ch > 0 ? 'win' : ch < 0 ? 'loss' : ''}">${ch == null ? '–' : sign(ch)}</b><small>rating denne uka</small></div>
       <div><b>${peak < 0 ? '–' : peak}</b><small>høyeste rating</small></div>
       <div><b>${peakLeague}</b><small>høyeste liga nådd</small></div>
     </div>
-    ${peak >= 580 && peak < 700 && state.rating < 700 ? `<p class="muted" style="font-size:13px;margin:10px 0 0">Proff er nådd denne uka og teller for premien selv om ratingen faller under 580.</p>` : ''}`;
+    ${peak >= 580 && peak < 700 && state.rating < 700 ? `<p class="muted" style="font-size:13px;margin:10px 0 0">Proff er nådd denne uka og teller for premien selv om ratingen faller under 580.</p>` : ''}`);
 }
 const fmtLeft = sec => { const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
   return d ? `${d} d ${h} t` : h ? `${h} t ${m} min` : `${m} min`; };
@@ -882,10 +891,10 @@ function renderPick() {
       ${top.length ? `<p class="muted-s" style="margin:0">Se etter: ${top.map(x => `${esc(x.name)} (${sign1(x.ev)})`).join(', ')}</p>` : ''}`;
   }
   const others = rows.filter(x => x !== best);
-  el.innerHTML = `<div class="ch"><h2>Anbefalt neste kamp</h2><span>${status} · mål ${tName} ${target}${need > 0 ? `, ${need} igjen` : ''}</span></div>
+  put(el, `<div class="ch"><h2>Anbefalt neste kamp</h2><span>${status} · mål ${tName} ${target}${need > 0 ? `, ${need} igjen` : ''}</span></div>
     ${body}
     ${others.length ? `<div class="alts">${others.map(x => `<span class="alt ${x.ev != null && x.ev < 0 ? 'bad' : ''}">${esc(x.p.nick)} <b class="${x.ev > 0 ? 'win' : x.ev < 0 ? 'loss' : 'muted'}">${x.ev == null ? (x.s ? 'få kamper' : 'aldri møtt') : sign1(x.ev)}</b></span>`).join('')}</div>` : ''}
-    <p class="muted-s" style="margin:10px 0 0">Forventet rating per kamp ut fra ${basis ? `de siste ${basis} kampene` : `alle kampene`} mot hver (minst 3). Mål og grunnlag endres i «Veien til».</p>`;
+    <p class="muted-s" style="margin:10px 0 0">Forventet rating per kamp ut fra ${basis ? `de siste ${basis} kampene` : `alle kampene`} mot hver (minst 3). Mål og grunnlag endres i «Veien til».</p>`);
 }
 setInterval(() => { const b = document.querySelector('[data-pick-left]'); if (!b || !state?.gm?.fighter) return;
   const f = state.gm.fighter, l = (f.cooldowns.fightReadyAt || 0) - (Date.now() / 1000 + (f.clock_offset || 0));
@@ -941,7 +950,7 @@ function renderGoal() {
     </li>`;
   };
   const list = o.scope === 'lobby' ? rows : good.slice(0, 6);
-  $('goal').innerHTML = `<div class="ch"><h2>Veien til ${tName} ${target}</h2><span>${need == null ? '' : need <= 0 ? `<b class="win">Nådd!</b>` : `${need} igjen`}</span></div>
+  put($('goal'), `<div class="ch"><h2>Veien til ${tName} ${target}</h2><span>${need == null ? '' : need <= 0 ? `<b class="win">Nådd!</b>` : `${need} igjen`}</span></div>
     <div class="gopts">
       <span>Mål ${seg('target', [['auto', 'Neste'], [580, 'Proff'], [700, 'Mester']])}</span>
       <span>Grunnlag ${seg('basis', [[10, '10'], [20, '20'], [50, '50'], [0, 'Alle']])}</span>
@@ -956,7 +965,7 @@ function renderGoal() {
     <p class="glabel">${o.scope === 'lobby' ? `Ligger ute nå (${lobby.size})` : 'Best å slå'} · forventet rating per kamp</p>
     <ul class="glist">${list.map(row).join('') || `<li class="muted">${o.scope === 'lobby' ? 'Ingen ligger ute nå.' : 'For få kamper i dette grunnlaget.'}</li>`}</ul>
     ${o.scope === 'all' && bad.length ? `<p class="glabel">Mest å tape på</p><ul class="glist">${bad.slice(0, 3).map(row).join('')}</ul>` : ''}
-    ${target === 700 && need > 0 ? '<p class="muted" style="font-size:13px;margin:10px 0 0">Ukespremien deles ut fredag kl. 20:00 etter høyeste liga nådd i perioden.</p>' : ''}`;
+    ${target === 700 && need > 0 ? '<p class="muted" style="font-size:13px;margin:10px 0 0">Ukespremien deles ut fredag kl. 20:00 etter høyeste liga nådd i perioden.</p>' : ''}`);
 }
 $('goal').addEventListener('click', e => {
   const b = e.target.closest('[data-go]');
@@ -1217,7 +1226,7 @@ function renderGame(g) {
   const td = g.cash_today;
   const stat = (k, html) => hk(k, html);
   const anyStat = editing || GSTATS.some(([k]) => shown(k));
-  $('gameBox').innerHTML = `<div class="ch"><h2>Akkurat nå</h2><span>${g.cashStatus ? esc(g.cashStatus) + ' · ' : ''}${g.city ? 'By: ' + esc(g.city) + ' · ' : ''}oppdatert ${ago(g.seen) === 'nå' || !g.seen ? 'nå' : ago(g.seen) + ' siden'}</span></div>
+  put($('gameBox'), `<div class="ch"><h2>Akkurat nå</h2><span>${g.cashStatus ? esc(g.cashStatus) + ' · ' : ''}${g.city ? 'By: ' + esc(g.city) + ' · ' : ''}oppdatert ${ago(g.seen) === 'nå' || !g.seen ? 'nå' : ago(g.seen) + ' siden'}</span></div>
     <div class="gstats" ${anyStat ? '' : 'hidden'}>
       ${stat('hand', `<div><b>${money(g.cashHand)}</b><small>på hånd</small></div>`)}
       ${stat('bank', `<div><b>${money(g.cashBank)}</b><small>i banken</small></div>`)}
@@ -1227,7 +1236,7 @@ function renderGame(g) {
       ${stat('points', `<div><b>${g.points == null ? '–' : nf.format(g.points)}</b><small>poeng</small></div>`)}
     </div>
     ${acts ? `<div class="gacts">${acts}</div>` : ''}
-    ${alerts.length ? `<div class="galerts">${alerts.join('')}</div>` : ''}`;
+    ${alerts.length ? `<div class="galerts">${alerts.join('')}</div>` : ''}`);
 }
 setInterval(() => { if (gameG && !document.hidden) renderGame(gameG); }, 15000);
 // ---------- Mer fra spillet: eiendeler, sesong, lotto/poker/stemmer, utstyr (hentes fra vanlige spillersider) ----------
@@ -1290,7 +1299,7 @@ function hubCard(id, cat, h2, data, notes) {
       <span>${p !== 9 ? `<span class="pri pri${p}" title="${esc(c.priorityTitle || '')}">${PRI_TXT[p] || 'Pri ' + p}</span>` : ''}</span></li>`;
   };
   const title = (notes[0] && notes[0].title.replace(/^💬\s*/, '')) || `${cards.length} saker`;
-  el.innerHTML = `<div class="ch"><h2>${h2}</h2><span>${Object.keys(counts).sort().map(p => `${counts[p]} i Pri ${p}`).join(' · ')}</span></div>
+  put(el, `<div class="ch"><h2>${h2}</h2><span>${Object.keys(counts).sort().map(p => `${counts[p]} i Pri ${p}`).join(' · ')}</span></div>
     <p style="margin:0 0 8px;font:600 20px/1.2 var(--cond)">${esc(title)}</p>
     <div class="gopts" style="margin:0 0 6px">
       <span class="seg-btns">${[['pri', 'Prioritet'], ['new', 'Sist endret']].map(([v, l]) => `<button type="button" data-cat="${cat}" data-hubsort="${v}" aria-pressed="${o.sort === v}">${l}</button>`).join('')}</span>
@@ -1298,7 +1307,7 @@ function hubCard(id, cat, h2, data, notes) {
     </div>
     ${main.length ? `<ul class="xl">${cut(main).map(row).join('')}</ul>` : ''}
     ${o.n && main.length > o.n ? `<p class="muted-s" style="margin:6px 0 0">${main.length - o.n} til, velg «Alle» for å se dem.</p>` : ''}
-    ${back.length ? `<p class="glabel" style="margin:12px 0 4px">Fra backlog</p><ul class="xl">${cut(back).map(row).join('')}</ul>` : ''}`;
+    ${back.length ? `<p class="glabel" style="margin:12px 0 4px">Fra backlog</p><ul class="xl">${cut(back).map(row).join('')}</ul>` : ''}`);
 }
 let extraSig = '';
 function renderExtra(g) {
@@ -1309,30 +1318,36 @@ function renderExtra(g) {
   const fi = ex.firma, as = ex.assets, bu = ex.bullets;
   $('econ').hidden = !fi && !as && !bu;
   if (!$('econ').hidden) {
-    const items = (as?.items || []).filter(x => !/^Firma/.test(x.type));
+    const facs = bu?.factories || [];
+    const items = (as?.items || []).filter(x => !/^Firma/.test(x.type)).map(x => {
+      // Eiendeler-siden i spillet viser 0 kuler for kulefabrikken; bruk tallene fra oversikten over kulefabrikker
+      const f = /^Kulefabrikk/.test(x.type) && facs.find(f => f.city === x.city && (!me || f.owner === me));
+      return f ? {...x, detail: `${f.name} · ${nf.format(f.bullets ?? 0)} kuler · ${nf.format(f.backfire ?? 0)} backfire`} : x;
+    });
     const plant = items.filter(x => /plantasje/i.test(x.type)), other = items.filter(x => !/plantasje/i.test(x.type));
     const plantSum = plant.reduce((t, x) => t + (Number(String(x.detail).replace(/\D/g, '')) || 0), 0);
-    $('econ').innerHTML = `<div class="ch"><h2>Eiendeler og inntekt</h2><span>${fetchedTxt(fi || as)}</span></div>
+    put($('econ'), `<div class="ch"><h2>Eiendeler og inntekt</h2><span>${fetchedTxt(fi || as)}</span></div>
       ${fi ? hk('x:firma', `<div class="prow"><p class="glabel" style="margin:0 0 4px">Firma</p><ul class="xl">${fi.owned.map(r => `<li><span>${r.count} × ${esc(r.name)}<br><small>${esc(r.per)} per stk</small></span><span>${r.next != null ? `neste om ${cd(fi.fetched + r.next)}` : ''}</span></li>`).join('') || '<li class="muted">Du eier ingen firma.</li>'}</ul>
         ${fi.pant ? `<small class="muted-s">${esc(fi.pant)}</small>` : ''}</div>`) : ''}
       ${plant.length ? hk('x:plant', `<div class="prow"><p class="glabel" style="margin:0 0 4px">Narkoplantasjer · profitt ${money(plantSum)}</p><ul class="xl">${plant.map(x => `<li><span>${esc(x.type.replace(/plantasje$/i, ''))} <small>${esc(x.city)}</small></span><span>${esc(String(x.detail).replace(/^Profitt:\s*/, ''))}</span></li>`).join('')}</ul></div>`) : ''}
       ${other.length ? hk('x:assets', `<div class="prow"><p class="glabel" style="margin:0 0 4px">Andre eiendeler</p><ul class="xl">${other.map(x => `<li><span>${esc(x.type)} <small>${esc(x.city)}</small></span><span>${esc(x.detail)}</span></li>`).join('')}</ul></div>`) : ''}
-      ${bu ? hk('x:bullets', `<div class="kv"><div><b>${bu.available == null ? '–' : nf.format(bu.available)}</b><small>kuler til salgs i ${esc(g.city || 'byen')}${bu.owner ? ' · ' + esc(bu.owner) : ''}</small></div><div><b>${bu.price ? money(bu.price) : '–'}</b><small>per kule</small></div></div>`) : ''}`;
+      ${facs.length ? hk('x:facs', `<div class="prow"><p class="glabel" style="margin:0 0 4px">Kuler i alle byer</p><ul class="xl">${facs.map(f => `<li class="${f.owner === me ? 'me-row' : ''}"><span>${esc(f.city)}${f.city === g.city ? ' <small>(du er her)</small>' : ''}<br><small>${esc(f.name)} · ${esc(f.owner)} · backfire ${nf.format(f.backfire ?? 0)}</small></span><span>${nf.format(f.bullets ?? 0)} stk<br><small>${f.price ? money(f.price) : '–'}${f.price_family ? ' · familie ' + money(f.price_family) : ''}</small></span></li>`).join('')}</ul></div>`) : ''}
+      ${bu && !facs.length ? hk('x:bullets', `<div class="kv"><div><b>${bu.available == null ? '–' : nf.format(bu.available)}</b><small>kuler til salgs i ${esc(g.city || 'byen')}${bu.owner ? ' · ' + esc(bu.owner) : ''}</small></div><div><b>${bu.price ? money(bu.price) : '–'}</b><small>per kule</small></div></div>`) : ''}`);
   }
   // Sesong
   const se = ex.season;
   $('season').hidden = !se;
   if (se) {
-    $('season').innerHTML = `<div class="ch"><h2>Sesong ${esc(se.no)}</h2><span>${se.end ? `slutter om ${cd(se.end)}` : esc(se.dates)}</span></div>
+    put($('season'), `<div class="ch"><h2>Sesong ${esc(se.no)}</h2><span>${se.end ? `slutter om ${cd(se.end)}` : esc(se.dates)}</span></div>
       ${hk('x:stop', `<p class="glabel" style="margin:0 0 4px">Sammenlagt</p><ul class="xl">${se.top.map(t => `<li class="${t.name === me ? 'me-row' : ''}"><span>${t.pos}. ${esc(t.name)}</span><span>${esc(t.score)} poeng</span></li>`).join('')}</ul>`)}
-      ${hk('x:scats', `<p class="glabel" style="margin:12px 0 4px">Din plassering</p><ul class="xl">${se.cats.map(c => `<li><span>${esc(c.name)}<br><small>${esc(c.stat || '–')}${c.leader && c.leader.name !== me ? ` · leder: ${esc(c.leader.name)} ${esc(c.leader.stat)}` : ''}</small></span><span><b class="${c.place === '1' ? 'win' : ''}" style="font:600 20px/1 var(--cond)">#${esc(c.place || '–')}</b></span></li>`).join('')}</ul>`)}`;
+      ${hk('x:scats', `<p class="glabel" style="margin:12px 0 4px">Din plassering</p><ul class="xl">${se.cats.map(c => `<li><span>${esc(c.name)}<br><small>${esc(c.stat || '–')}${c.leader && c.leader.name !== me ? ` · leder: ${esc(c.leader.name)} ${esc(c.leader.stat)}` : ''}</small></span><span><b class="${c.place === '1' ? 'win' : ''}" style="font:600 20px/1 var(--cond)">#${esc(c.place || '–')}</b></span></li>`).join('')}</ul>`)}`);
   }
   // Lotto, poker og stemmer
   const lo = ex.lotto, pk = ex.poker, vo = ex.vote;
   $('luck').hidden = !lo && !pk && !vo && side.votes == null;
   if (!$('luck').hidden) {
     const votes = vo ? [vo.done, vo.total] : side.votes;
-    $('luck').innerHTML = `<div class="ch"><h2>Lotto, poker og stemmer</h2><span>${fetchedTxt(lo || pk)}</span></div>
+    put($('luck'), `<div class="ch"><h2>Lotto, poker og stemmer</h2><span>${fetchedTxt(lo || pk)}</span></div>
       <div class="kv">
         ${lo ? hk('x:draw', `<div>${lo.next != null ? cd(lo.fetched + lo.next) : '<b>–</b>'}<small>til neste lottotrekning</small></div>`) : ''}
         ${lo ? hk('x:tickets', `<div><b>${nf.format(lo.tickets)}</b><small>dine lodd${lo.ticket ? ' · ' + money(lo.ticket) + ' per lodd' : ''}</small></div>`) : ''}
@@ -1341,7 +1356,7 @@ function renderExtra(g) {
         ${pk ? hk('x:poker', `<div><b class="${pk.balance > 0 ? 'win' : pk.balance < 0 ? 'loss' : ''}">${pk.balance > 0 ? '+' : ''}${money(pk.balance)}</b><small>5-korts poker totalt · ${nf.format(pk.played || 0)} spill</small></div>`) : ''}
         ${votes ? hk('x:votes', `<div><b class="${votes[0] >= votes[1] ? 'win' : ''}">${votes[0]} / ${votes[1]}</b><small>stemt i dag${vo && vo.streak != null ? ' · ' + vo.streak + ' fulle runder på rad' : ''}</small></div>`) : ''}
         ${side.holdem != null ? hk('x:holdem', `<div><b>${side.holdem}</b><small>spiller Texas Hold'em nå</small></div>`) : ''}
-      </div>`;
+      </div>`);
   }
   // Varsler fra spillet: varselboksene i høyremenyen + live-felt (alt kontoen får se)
   const allN = side.notices || [], nts = allN.filter(n => !n.cat || n.cat === 'other'), li = liveItems(g);
@@ -1352,12 +1367,12 @@ function renderExtra(g) {
     const cnt = ns.map(n => (n.title.match(/\d+/) || [])[0]).filter(Boolean).join(' + ');
     const items = ns.flatMap(n => n.items || []), main = items.filter(i => !i.backlog), back = items.filter(i => i.backlog);
     const list = xs => `<ul class="xl">${xs.map(i => `<li><span>${esc(i.t)}</span></li>`).join('')}</ul>`;
-    el.innerHTML = `<div class="ch"><h2>${h2}</h2><span>${ns.flatMap(n => n.sub).map(esc).join(' · ')}</span></div>
+    put(el, `<div class="ch"><h2>${h2}</h2><span>${ns.flatMap(n => n.sub).map(esc).join(' · ')}</span></div>
       ${ns.length ? ns.map(n => `<p style="margin:0 0 8px;font:600 20px/1.2 var(--cond)">${esc(n.title.replace(/^💬\s*/, ''))}</p>`).join('') : `<p class="muted" style="margin:0">${empty}</p>`}
       ${main.length ? list(main) : ''}
       ${back.length ? `<p class="glabel" style="margin:12px 0 4px">Fra backlog</p>${list(back)}` : ''}
       ${cat === 'test' && ns.some(n => /(\d+)/.test(n.title) && Number(n.title.match(/(\d+)/)[1]) > main.length) && main.length ? `<p class="muted-s" style="margin:8px 0 0">Spillet viser bare de ${main.length} første sakene her.</p>` : ''}
-      ${cat === 'family' && g?.profile?.family?.['Medlem av'] ? `<p class="muted-s" style="margin:8px 0 0">${esc(g.profile.family['Medlem av'])} · ${esc(g.profile.family['Stilling'] || '')}${g.profile.family['Medlemmer (a/tot)'] ? ' · ' + esc(g.profile.family['Medlemmer (a/tot)']) + ' medlemmer' : ''}</p>` : ''}`;
+      ${cat === 'family' && g?.profile?.family?.['Medlem av'] ? `<p class="muted-s" style="margin:8px 0 0">${esc(g.profile.family['Medlem av'])} · ${esc(g.profile.family['Stilling'] || '')}${g.profile.family['Medlemmer (a/tot)'] ? ' · ' + esc(g.profile.family['Medlemmer (a/tot)']) + ' medlemmer' : ''}</p>` : ''}`);
   };
   ncard('nFamily', 'family', 'Familie', null);
   if (ex.hubdiscuss) hubCard('nDiscuss', 'discuss', 'Til diskusjon', ex.hubdiscuss, allN.filter(n => n.cat === 'discuss'));
@@ -1366,10 +1381,10 @@ function renderExtra(g) {
   else ncard('nTest', 'test', 'Klar til test', null);
   $('notices').hidden = !nts.length && !li.length;
   if (!$('notices').hidden) {
-    $('notices').innerHTML = `<div class="ch"><h2>Varsler fra spillet</h2><span>${nts.length + li.length} nå</span></div>
+    put($('notices'), `<div class="ch"><h2>Varsler fra spillet</h2><span>${nts.length + li.length} nå</span></div>
       ${li.length ? `<div class="gacts" style="margin:0 0 10px">${li.map(x => hk('live:' + x.k, `<span class="gact on">${esc(x.txt)}${x.at ? `<b class="muted">${ago(x.at) === 'nå' ? 'nå' : ago(x.at) + ' siden'}</b>` : ''}</span>`)).join('')}</div>` : ''}
       <ul class="alist">${nts.map(n => hk('n:' + n.title.replace(/\d+/g, '#'), `<li><div class="t"><span><b>${esc(n.title)}</b></span><span class="muted-s">${esc(n.sub.join(' · '))}</span></div>
-        ${n.items.length ? `<ul class="xl" style="margin-top:4px">${n.items.map(i => `<li><span><small>• ${esc(i)}</small></span></li>`).join('')}</ul>` : ''}</li>`)).join('')}</ul>`;
+        ${n.items.length ? `<ul class="xl" style="margin-top:4px">${n.items.map(i => `<li><span><small>• ${esc(i)}</small></span></li>`).join('')}</ul>` : ''}</li>`)).join('')}</ul>`);
   }
   // Utstyr og status
   $('gear').hidden = !side.weapon && !side.defence && side.streak == null;
@@ -1377,14 +1392,14 @@ function renderExtra(g) {
     const wear = side.weapon && parseFloat((side.weapon.info.match(/([\d.,]+)\s*%/) || [])[1]?.replace(',', '.'));
     const sec = side.residence && (side.residence.info.match(/(\d+)\s*%/) || [])[1];
     const extraB = side.defence && (side.defence.info.match(/([\d ]+) ekstra kuler/) || [])[1];
-    $('gear').innerHTML = `<div class="ch"><h2>Utstyr og status</h2></div>
+    put($('gear'), `<div class="ch"><h2>Utstyr og status</h2></div>
       ${side.weapon ? hk('x:weapon', `<div class="prow"><div class="t"><b>${esc(side.weapon.name)}</b><small>våpen${wear != null && !isNaN(wear) ? ` · tilstand ${wear.toFixed(1).replace('.', ',')} %` : ''}</small></div>${wear != null && !isNaN(wear) ? `<div class="${wear < 25 ? 'lowwear' : ''}">${bar(wear)}</div>` : ''}</div>`) : ''}
       <div class="kv">
         ${side.defence ? hk('x:defence', `<div><b>${esc(side.defence.name)}</b><small>forsvar${extraB ? ' · ' + esc(extraB.trim()) + ' ekstra kuler for å ta deg' : ''}</small></div>`) : ''}
         ${side.residence ? hk('x:residence', `<div><b>${esc(side.residence.name)}</b><small>bosted${sec ? ' · ' + sec + ' % innbruddssikring' : ''}</small></div>`) : ''}
         ${side.streak != null ? hk('x:streak', `<div><b>${side.streak} 🔥</b><small>dager innlogget på rad</small></div>`) : ''}
         ${side.online != null ? hk('x:online', `<div><b>${side.online}</b><small>brukere pålogget</small></div>`) : ''}
-      </div>`;
+      </div>`);
   }
 }
 
@@ -1403,11 +1418,11 @@ function decorateCards() {
   document.querySelectorAll('.card[data-sec]').forEach(card => {
     const k = card.dataset.sec, head = card.querySelector(':scope > .ch');
     card.classList.toggle('collapsed', collapsed.has(k));
-    if (!head || head.querySelector('.cardctl')) { const b = head && head.querySelector('[data-col]'); if (b) b.textContent = collapsed.has(k) ? '▸' : '▾'; return; }
+    if (!head || head.querySelector('.cardctl')) { const b = head && head.querySelector('[data-col]'), t = collapsed.has(k) ? '▸' : '▾'; if (b && b.textContent !== t) b.textContent = t; return; }
     head.insertAdjacentHTML('beforeend', `<span class="cardctl"><button type="button" class="mv" data-mv="${k}" data-dir="-1" title="Flytt opp">↑</button><button type="button" class="mv" data-mv="${k}" data-dir="1" title="Flytt ned">↓</button><button type="button" class="sz" data-size="${k}"></button><button type="button" data-col="${k}" title="Fell sammen / åpne">${collapsed.has(k) ? '▸' : '▾'}</button><button type="button" class="x" data-hide="${k}" title="Skjul kortet">×</button></span>`);
   });
-  document.querySelectorAll('#board [data-sec]').forEach(el => { el.draggable = editing; });
-  document.querySelectorAll('.cardctl [data-size]').forEach(b => { const w = sizeOf(b.dataset.size) === 'wide'; b.textContent = w ? '⇥⇤' : '⇤⇥'; b.title = w ? 'Gjør smal (halv bredde)' : 'Gjør bred (hele bredden)'; });
+  document.querySelectorAll('#board [data-sec]').forEach(el => { if (el.draggable !== editing) el.draggable = editing; });
+  document.querySelectorAll('.cardctl [data-size]').forEach(b => { const w = sizeOf(b.dataset.size) === 'wide', t = w ? '⇥⇤' : '⇤⇥'; if (b.textContent !== t) b.textContent = t; b.title = w ? 'Gjør smal (halv bredde)' : 'Gjør bred (hele bredden)'; });
   const top = document.querySelector('header.top');
   if (top && !top.querySelector('.cardctl')) top.insertAdjacentHTML('beforeend', '<span class="cardctl topctl"><button type="button" class="mv" data-mv="fchead" data-dir="-1" title="Flytt opp">↑</button><button type="button" class="mv" data-mv="fchead" data-dir="1" title="Flytt ned">↓</button><button type="button" class="x" data-hide="fchead" title="Skjul FC-rating og belte">×</button></span>');
   // hvert kort viser hvilken del av spillet det hører til (i stedet for gruppeoverskrifter)
@@ -1550,8 +1565,8 @@ document.addEventListener('drop', e => {
   ph.remove(); dragKey = null; dropAt = null; layoutBoard(true); decorateCards();
 }, true);
 
-let decT = null;
-new MutationObserver(() => { clearTimeout(decT); decT = setTimeout(decorateCards, 30); }).observe(document.querySelector('main'), {childList: true, subtree: true});
+let decT = null, decorating = false;
+new MutationObserver(() => { if (!decorating) { decorating = true; try { decorateCards(); } finally { queueMicrotask(() => { decorating = false; }); } } }).observe(document.querySelector('main'), {childList: true, subtree: true});
 function rerenderAll() { applySections(); if (state) { lastProfSig = ''; render(state); } else if (gameG) renderGame(gameG); decorateCards(); }
 function setEditing(on) {
   editing = on; document.body.classList.toggle('editing', on); $('editBar').hidden = !on; rerenderAll(); relayout(true);
@@ -1598,9 +1613,9 @@ function renderSettingsView() {
     : ['Kriminalitet', 'Utpressing', 'Biltyveri', 'Ran spiller', 'Fengsel', 'Reise', 'Lotto', 'Sykehus', 'Daglig oppdrag'];
   const chipNames = ['FC kamp', 'FC trening', 'Utfordret', ...names];
   const box = (k, label) => `<label><input type="checkbox" data-show="${esc(k)}" ${shown(k) ? 'checked' : ''}> ${esc(label)}</label>`;
-  $('setView').innerHTML = `<div><p>Deler av siden</p>${SECTIONS.map(([k, l]) => box('sec:' + k, l)).join('')}</div>
+  put($('setView'), `<div><p>Deler av siden</p>${SECTIONS.map(([k, l]) => box('sec:' + k, l)).join('')}</div>
     <div><p>Tall i «Akkurat nå»</p>${GSTATS.map(([k, l]) => box(k, l)).join('')}</div>
-    <div><p>Handlinger og status</p>${chipNames.map(k => box(k, k)).join('')}</div>`;
+    <div><p>Handlinger og status</p>${chipNames.map(k => box(k, k)).join('')}</div>`);
 }
 $('setView').addEventListener('change', e => {
   const k = e.target.dataset && e.target.dataset.show; if (k == null) return;
@@ -1618,7 +1633,7 @@ $('resetView').addEventListener('click', () => {
 });
 function renderAccount() {
   const g = state?.gm, f = g?.fighter;
-  $('acct').innerHTML = !g || !g.connected ? '<p class="muted" style="margin:0 0 4px">Ingen konto er koblet til. Koble til under for å hente tallene dine rett fra spillet.</p>'
+  put($('acct'), !g || !g.connected ? '<p class="muted" style="margin:0 0 4px">Ingen konto er koblet til. Koble til under for å hente tallene dine rett fra spillet.</p>'
     : `<div class="acct">
         <div><b>${esc(g.game?.profile?.user?.name || 'henter …')}</b><small>bruker i Gambino Mafia</small></div>
         <div><b>${esc(f?.nick || '–')}</b><small>fighter i Fight club</small></div>
@@ -1626,7 +1641,7 @@ function renderAccount() {
         ${state.rating != null ? `<div><b>${state.rating}</b><small>${esc(state.league || 'rating')}</small></div>` : ''}
         <div><b>${state.total.fights}</b><small>kamper lagret</small></div>
         ${gameG?.city ? `<div><b>${esc(gameG.city)}</b><small>by</small></div>` : ''}
-      </div>`;
+      </div>`);
 }
 // Visning: oversikt eller innstillinger (#innstillinger)
 function route() {
@@ -1661,7 +1676,7 @@ function renderToday(f) {
   const dayOver = d.trainingsLeft != null ? d.trainingsLeft <= 0 : (c.trainingsPerDay != null && d.trainingsDone >= c.trainingsPerDay);
   const xpUsed = c.xpFightsPerDay != null && d.xpFightsLeft != null ? c.xpFightsPerDay - d.xpFightsLeft : null;
   const roll = c.dayRolloverClock ? `nye kl. ${c.dayRolloverClock}` : '';
-  $('todayBox').innerHTML = `<div class="ch"><h2>I dag i Fight club</h2><span>${cd.goldenHour ? '<b class="win">Golden hour</b> · halv ventetid' : (d.allUsed ? 'Dagens bonuser er brukt' + (roll ? ', ' + roll : '') : '')}</span></div>
+  put($('todayBox'), `<div class="ch"><h2>I dag i Fight club</h2><span>${cd.goldenHour ? '<b class="win">Golden hour</b> · halv ventetid' : (d.allUsed ? 'Dagens bonuser er brukt' + (roll ? ', ' + roll : '') : '')}</span></div>
     <div class="daygrid">
       <div><b class="${f.xp_today > 0 ? 'win' : ''}">${f.xp_today == null ? '–' : '+' + nf.format(f.xp_today)}</b>
         <small>XP i dag${f.xp_since ? ` (siden ${fmtTs(f.xp_since).split(' ')[1]})` : ''}</small></div>
@@ -1672,11 +1687,11 @@ function renderToday(f) {
       <div><b>${xpUsed ?? '–'}<span class="muted" style="font-size:16px"> / ${c.xpFightsPerDay ?? '–'}</span></b>
         <small>XP-kamper${c.fightXpWin ? ` (+${c.fightXpWin} S / +${c.fightXpLoss} T)` : ''}${d.firstWinAvailable ? ` · <span class="win">første seier: +${c.firstWinXp ?? '?'} XP</span>` : ''}</small></div>
     </div>
-    <p style="margin:10px 0 0;font:600 18px/1.2 var(--cond)" class="${gameG?.actionReadyMenu !== false && fightLeft <= 0 && !(fcOpps(f) && fcOpps(f).length === 0) ? 'win' : 'muted'}" data-tick="fight">${gameG?.actionReadyMenu === false ? 'Du sitter inne og kan ikke slåss nå' : fightLeft > 0 ? `Klar til ny kamp om ${mmss(fightLeft)}` : fcOpps(f) && fcOpps(f).length === 0 ? 'Klar, men ingen motstandere ute nå' : `Klar til kamp!${fcOpps(f) ? ' ' + oppText(fcOpps(f).length) + ' ute' : ''}`}</p>`;
+    <p style="margin:10px 0 0;font:600 18px/1.2 var(--cond)" class="${gameG?.actionReadyMenu !== false && fightLeft <= 0 && !(fcOpps(f) && fcOpps(f).length === 0) ? 'win' : 'muted'}" data-tick="fight">${gameG?.actionReadyMenu === false ? 'Du sitter inne og kan ikke slåss nå' : fightLeft > 0 ? `Klar til ny kamp om ${mmss(fightLeft)}` : fcOpps(f) && fcOpps(f).length === 0 ? 'Klar, men ingen motstandere ute nå' : `Klar til kamp!${fcOpps(f) ? ' ' + oppText(fcOpps(f).length) + ' ute' : ''}`}</p>`);
 }
 const seenWait = {fight: null, train: null};
 function renderAlerts() {
-  $('setAlerts').innerHTML = `<div class="alerts-toggle" style="margin-top:0">
+  put($('setAlerts'), `<div class="alerts-toggle" style="margin-top:0">
       <label><input type="checkbox" data-alert="fight" ${alertOn('fight') ? 'checked' : ''}> FightClub kamp (klar, ikke inne, noen ligger ute)</label>
       <label><input type="checkbox" data-alert="train" ${alertOn('train') ? 'checked' : ''}> FightClub trening</label>
       <label><input type="checkbox" data-alert="shot" ${alertOn('shot') ? 'checked' : ''}> Noen skjøt på deg</label>
@@ -1684,7 +1699,7 @@ function renderAlerts() {
       <button class="btn" type="button" data-test="train">Test trening</button>
       ${!window.isSecureContext || !('Notification' in window) ? '' : Notification.permission !== 'granted' ? `<button class="btn" type="button" data-perm="1">${Notification.permission === 'denied' ? 'Skrivebordsvarsler er blokkert i nettleseren' : 'Slå på skrivebordsvarsler'}</button>` : ''}
     </div>
-    <p class="muted" style="margin:8px 0 0;font-size:13px">${soundReady() ? 'Lyd er på.' : 'Klikk et sted på siden én gang for å slå på lyden.'}${!window.isSecureContext ? ' Skrivebordsvarsler krever https, så her brukes lyd og fanetittel.' : ''} Narko-varselet («du kan reise til Dubai») er alltid på.</p>`;
+    <p class="muted" style="margin:8px 0 0;font-size:13px">${soundReady() ? 'Lyd er på.' : 'Klikk et sted på siden én gang for å slå på lyden.'}${!window.isSecureContext ? ' Skrivebordsvarsler krever https, så her brukes lyd og fanetittel.' : ''} Narko-varselet («du kan reise til Dubai») er alltid på.</p>`);
 }
 $('setAlerts').addEventListener('change', e => {
   const k = e.target.dataset?.alert; if (!k) return;
@@ -1740,7 +1755,7 @@ function renderGm(g) {
   if (!g) { el.hidden = true; return; }
   el.hidden = false;
   if (!g.connected) {
-    el.innerHTML = `<div class="gm-head"><b><span class="gm-dot"></span>Hent kamper fra gambinomafia.no</b>
+    put(el, `<div class="gm-head"><b><span class="gm-dot"></span>Hent kamper fra gambinomafia.no</b>
         </div>
       ${true ? `<ol>
         <li>Åpne Fight club i Firefox mens du er innlogget.</li>
@@ -1750,13 +1765,13 @@ function renderGm(g) {
         ${state?.gm?.fighter?.nick ? `<li>Bytter du til en annen konto enn ${esc(state.gm.game?.profile?.user?.name || state.gm.fighter.nick)}, blandes de nye kampene inn i den samme kamplisten.</li>` : ''}
       </ol>
       <textarea id="gmCurl" placeholder="curl 'https://gambinomafia.no/api/fightClub/state' …" spellcheck="false"></textarea>
-      <div class="gm-btns"><button class="btn primary" type="button" data-gm="connect">Koble til</button></div>` : ''}`;
+      <div class="gm-btns"><button class="btn primary" type="button" data-gm="connect">Koble til</button></div>` : ''}`);
     return;
   }
   const dot = g.error && g.paused ? 'err' : 'on';
   const when = g.running ? 'synker nå …' : g.last_sync ? `sist synket ${fmtTs(g.last_sync)}` : 'venter på første synk';
   const added = g.last_added ? `, ${g.last_added} nye` : '';
-  el.innerHTML = `<div class="gm-head"><b><span class="gm-dot ${dot}"></span>gambinomafia.no</b>
+  put(el, `<div class="gm-head"><b><span class="gm-dot ${dot}"></span>gambinomafia.no</b>
       <span class="muted">${g.paused ? 'stoppet' : (g.live === 'live' ? '<b class="win">LIVE</b> · ' : g.live === 'kobler til' ? 'kobler til live … · ' : '') + when + added}${g.total_remote ? ` · ${g.total_remote} kamper i spillet` : ''}</span></div>
     ${g.error ? `<p class="gm-err">${esc(g.error)}</p>` : ''}
     ${g.live_note && !g.paused ? `<p class="muted" style="margin:0;font-size:14px">${esc(g.live_note)}</p>` : ''}
@@ -1766,7 +1781,7 @@ function renderGm(g) {
       <button class="btn" type="button" data-gm="reconnect">Bytt konto / ny innlogging</button>
       <button class="btn" type="button" data-gm="disconnect">Koble fra</button>
 
-    </div>`;
+    </div>`);
 }
 $('gm').addEventListener('click', async e => {
   const a = e.target.closest('[data-gm]')?.dataset.gm; if (!a) return;

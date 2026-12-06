@@ -392,6 +392,19 @@ class GmSync:
         ready_at = (f.get("cooldowns") or {}).get("fightReadyAt") or 0
         return ready_at and ready_at - (f.get("clock_offset") or 0) <= time.time()
 
+    def _train_waiting(self):
+        """Trening er klar og det er treninger igjen i dag: spillet sier ikke fra når du trener, så hent oftere."""
+        with self.lock:
+            f = self._get("gm_fighter") or {}
+        d, cfg = f.get("daily") or {}, f.get("cfg") or {}
+        left = d.get("trainingsLeft")
+        if left is None and cfg.get("trainingsPerDay") is not None and d.get("trainingsDone") is not None:
+            left = cfg["trainingsPerDay"] - d["trainingsDone"]
+        if left is not None and left <= 0:
+            return False
+        ready_at = (f.get("cooldowns") or {}).get("trainReadyAt") or 0
+        return ready_at - (f.get("clock_offset") or 0) <= time.time()
+
     def loop(self):
         while True:
             with self.lock:
@@ -429,6 +442,8 @@ class GmSync:
                 delay = self.interval_active * 3 if self.sse_state == "live" else self.interval_active
                 if self.watched() and self._fight_waiting():
                     delay = min(delay, 30)  # klar for kamp: hold lobbyen fersk
+                if self.watched() and self._train_waiting():
+                    delay = min(delay, 12)  # klar for trening: fang ny nedtelling raskt etter at du har trent
             delay *= random.uniform(0.85, 1.25)
             self.next_at = time.time() + delay
             self.wake.wait(delay)
@@ -641,6 +656,17 @@ class GmSync:
             out["exp_today"] = int(re.sub(r"\D", "", m.group(1)) or 0)
         m = re.search(r"Daglig bonus har blitt brukt idag", page)
         out["daily_bonus_used"] = bool(m)
+        # Spilletid i dag mot kravet for daglig bonus, f.eks. «19<b>m</b> 33<b>s</b> / 45<b>m</b>»
+        i = page.find("<p>Daglig bonus</p>")
+        if i >= 0:
+            box = re.sub(r"<[^>]+>", "", page[i:i + 1500])
+            mm = re.search(r"%\s*([\dtms ]+?)\s*/\s*([\dtms ]+?)\s*(?:\n|$|[A-ZÆØÅ])", box)
+            def secs(x):
+                return sum(int(n) * {"t": 3600, "m": 60, "s": 1}[u] for n, u in re.findall(r"(\d+)\s*([tms])", x))
+            if mm:
+                out["daily_bonus_play"] = [secs(mm.group(1)), secs(mm.group(2))]
+            out["daily_bonus_ready"] = (not out["daily_bonus_used"]) and bool(re.search(r"kan aktiveres nå|Hent daglig bonus|daily_bonus_claim", page)) \
+                if not mm else (not out["daily_bonus_used"]) and secs(mm.group(1)) >= secs(mm.group(2))
         rl = page[page.find("rank-list-overview"):]
         rl = rl[:rl.find("</table>")]
         ranks = [(int(n), H.unescape(nm).strip(), bool(ok)) for n, nm, ok in
@@ -773,7 +799,7 @@ class GmSync:
     # ---------- Ekstra spillersider (uten handlingsnøkkel), én om gangen, bare mens dashbordet er åpent ----------
     EXTRA = {   # navn: (side, sekunder mellom hver henting)
         "firma": ("firma", 600), "lotto": ("lotto", 600), "assets": ("assets", 900), "season": ("season", 1800),
-        "vote": ("vote_for_us", 900), "poker": ("poker", 1800), "bullets": ("buy_bullets", 1800),
+        "vote": ("vote_for_us", 900), "poker": ("poker", 1800), "bullets": ("buy_bullets", 600),
         # GM Hub (bare for kontoer med crew-tilgang; svarer spillet med feil, prøves det igjen om 6 timer). Bare lesing.
         "hubtest": ("api:trelloHub/getMyCards", 300), "hubdiscuss": ("api:trelloHub/getDiscussionCards", 300),
     }
@@ -910,7 +936,27 @@ class GmSync:
                     if re.search(r"\d[\d ]* €", l):
                         pv = self._num(l); break
             owner = pre("Kulefabrikkeier:")
-            return {"available": self._num(val("Tilgjengelig kuler:")), "price": pv, "owner": (owner or "").lstrip("• ").strip() or None}
+            # «Oversikt over alle kulefabrikker»: by, navn, eier, kuler, backfire og priser (vanlig / familiepris)
+            facs = []
+            try:
+                k = L.index("Oversikt over alle kulefabrikker")
+            except ValueError:
+                k = -1
+            if k >= 0:
+                for j in range(k, len(L) - 3):
+                    if L[j + 2].startswith("Eier:"):
+                        f = {"city": L[j], "name": L[j + 1], "owner": L[j + 2].split(":", 1)[1].lstrip(" •").strip()}
+                        seg = L[j + 3:j + 13]
+                        g2 = lambda key: next((seg[i + 1] for i in range(len(seg) - 1) if seg[i] == key), None)
+                        f["bullets"] = self._num(g2("Tilgjengelige kuler:"))
+                        f["backfire"] = self._num(g2("Tilgjengelige backfirekuler:"))
+                        pr = [self._num(x) for x in re.findall(r"\d[\d ]*\d €|\d €", g2("Pris pr. kule:") or "")]
+                        f["price"], f["price_family"] = (pr[0] if pr else None), (pr[1] if len(pr) > 1 else None)
+                        bp = [self._num(x) for x in re.findall(r"\d[\d ]*\d €|\d €", g2("Pris pr. backfirekule:") or "")]
+                        f["bprice"] = bp[0] if bp else None
+                        facs.append(f)
+            return {"available": self._num(val("Tilgjengelig kuler:")), "price": pv, "owner": (owner or "").lstrip("• ").strip() or None,
+                    "factories": facs}
         return None
 
     def _extra_tick(self):
@@ -984,7 +1030,8 @@ class GmSync:
                 self._extra_tick()
             except Exception as e:
                 print("gm-ekstra feil:", e, flush=True)
-            time.sleep(25)
+            first_round = self._extra_last is not None and any(n not in self._extra_last for n in self.EXTRA)
+            time.sleep(6 if first_round else 25)   # første runde etter oppstart går raskere
 
     # ---------- FAQ og Wanted-forklaring fra spillet (krav til achievements), hentes maks én gang i døgnet ----------
     FAQ_IDS = ("achievements", "onlineStreak", "crime", "weaponsTraining", "fightclub", "privateClinicRaid", "crates",
