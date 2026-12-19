@@ -972,7 +972,7 @@ class GmSync:
         return None
 
     # ---------- Standard detektiv (?side=detective_search), bare lesing ----------
-    DET_KEEP = 12   # så mange søk fra historikken tas med (siden viser 25)
+    DET_KEEP = 25   # hele første side av historikken, så kortet finner både siste informasjons- og bysøk på en spiller
 
     @staticmethod
     def _det_lines(frag):

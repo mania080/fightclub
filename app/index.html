@@ -90,6 +90,9 @@
   .seg-btns button[aria-pressed="true"] { background: var(--plate-2); color: var(--chalk); font-weight: 600; }
   .seg-btns button:focus-visible { outline: 2px solid var(--gold); }
   #auctions .xl li > span:last-child, #detective .xl li > span:last-child { white-space: nowrap; }
+  .detpart { margin-top: 12px; padding-top: 8px; border-top: 1px solid #2c3640; }
+  .detpart .dt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .detpart .glabel { margin: 0; }
   .linkbtn { all: unset; cursor: pointer; color: var(--gold); text-transform: none; letter-spacing: 0; }
   .linkbtn:focus-visible { outline: 2px solid var(--gold); }
   .gopts { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; font-size: 13px; color: var(--dim); }
@@ -1518,11 +1521,8 @@ function detSummary(it) {
 }
 const detStatus = it => it.ok === true ? '<b class="win">Lyktes</b>' : it.ok === false ? '<b class="loss">Mislyktes</b>'
   : it.kind === 'crate' ? '<b>Crate</b>' : it.dead ? '<b class="muted">Drept/borte</b>' : '';
-// Det siste søket, med alt spillet fant
-function detLatest(it) {
-  const title = it.target ? esc(it.target) : esc(it.type || 'Detektiv');
-  const sub = [DET_TYPE[it.kind] || it.type, it.detective ? 'detektiv ' + it.detective : ''].filter(Boolean).map(esc).join(' · ');
-  let body = '';
+// Det spillet fant i ett søk (detaljene under navnet)
+function detBody(it) {
   if (it.kind === 'info' && it.ok) {
     const kv = [];
     if (it.bunker) kv.push(['Bunker', 'sist sett i bunker']);
@@ -1532,21 +1532,44 @@ function detLatest(it) {
     if (it.family_bullets) kv.push([nf.format(it.family_bullets) + ' kuler', `forsvar fra familien${it.family ? ' ' + it.family : ''}`]);
     if (it.chance != null) kv.push([it.chance + ' %', 'sjanse for å skade ved drap i riktig by']);
     if (it.cs != null) kv.push([it.cs ? String(it.cs) : 'Ingen', `motettertningsagenter${it.delay ? ' · ' + aucLeft(it.delay) + ' forsinkelse' : ''}`, it.cs_names]);
-    body = `<div class="kv" style="margin-top:8px">${kv.map(([b, s, t]) => `<div${t ? ` title="${esc(t)}"` : ''}><b>${esc(b)}</b><small>${esc(s)}</small></div>`).join('')}</div>`;
-  } else if (it.kind === 'city' && it.ok) {
+    return `<div class="kv" style="margin-top:8px">${kv.map(([b, s, t]) => `<div${t ? ` title="${esc(t)}"` : ''}><b>${esc(b)}</b><small>${esc(s)}</small></div>`).join('')}</div>`;
+  }
+  if (it.kind === 'city' && it.ok) {
     const kv = [];
     if (it.likely) kv.push([it.likely, `mest sannsynlig${it.by ? ' (' + it.by + ')' : ''}`]);
     else if (it.unsure) kv.push(['Usikker', `${it.by || 'Detektiven'} kan ikke fastslå byen`]);
     if (it.second) kv.push([it.second.city, `${it.second.name} ${it.likely ? 'er uenig' : 'mener'}`]);
     const cs = [...(it.cities || [])].sort((a, b) => (b.seen || 0) - (a.seen || 0));
-    body = `${kv.length ? `<div class="kv" style="margin-top:8px">${kv.map(([b, s]) => `<div><b>${esc(b)}</b><small>${esc(s)}</small></div>`).join('')}</div>` : ''}
+    return `${kv.length ? `<div class="kv" style="margin-top:8px">${kv.map(([b, s]) => `<div><b>${esc(b)}</b><small>${esc(s)}</small></div>`).join('')}</div>` : ''}
       ${cs.length ? `<ul class="xl" style="margin-top:6px">${cs.map(c => `<li class="${c.city === it.likely ? 'me-row' : ''}"><span>${esc(c.city)}</span><span>${c.seen ? 'sist sett ' + detWhen(c.seen) : '<small class="muted">aldri sett</small>'}</span></li>`).join('')}</ul>` : ''}`;
-  } else if (it.ok === false) {
-    body = '<p class="muted" style="margin:6px 0 0">Søket mislyktes. Detektiven fant ingenting denne gangen.</p>';
-  } else {
-    body = `<ul class="xl" style="margin-top:6px">${(it.kind === 'crate' ? it.lines.slice(1) : it.lines || []).map(l => `<li><span><small>${esc(l)}</small></span></li>`).join('')}</ul>`;
   }
-  return `<div class="prow"><div class="t"><b>${title}</b><span>${detStatus(it)}</span></div><small>${sub}${sub ? ' · ' : ''}${esc(detWhen(it.at) || it.when || '')}</small>${body}</div>`;
+  if (it.ok === false) return '<p class="muted" style="margin:6px 0 0">Søket mislyktes. Detektiven fant ingenting denne gangen.</p>';
+  return `<ul class="xl" style="margin-top:6px">${(it.kind === 'crate' ? it.lines.slice(1) : it.lines || []).map(l => `<li><span><small>${esc(l)}</small></span></li>`).join('')}</ul>`;
+}
+const detAt = it => esc(detWhen(it.at) || it.when || '');
+// Det siste søket. Har du søkt flere ganger på samme spiller, vises siste informasjonssøk og siste bysøk sammen:
+// det siste som lyktes av hver type, med en merknad hvis et nyere søk av samme type mislyktes.
+// Gir tilbake html og søkene som er vist, så de ikke gjentas under «Tidligere søk».
+function detLatest(items) {
+  const top = items[0];
+  const same = top.target && DET_TYPE[top.kind] ? items.filter(it => it.target === top.target && DET_TYPE[it.kind]) : [top];
+  const kinds = ['info', 'city'].filter(k => same.some(it => it.kind === k));
+  if (kinds.length < 2) {
+    const sub = [DET_TYPE[top.kind] || top.type, top.detective ? 'detektiv ' + top.detective : ''].filter(Boolean).map(esc).join(' · ');
+    return {used: [top], html: `<div class="prow"><div class="t"><b>${esc(top.target || top.type || 'Detektiv')}</b><span>${detStatus(top)}</span></div>
+      <small>${sub}${sub ? ' · ' : ''}${detAt(top)}</small>${detBody(top)}</div>`};
+  }
+  const used = [];
+  const part = kind => {
+    const all = same.filter(it => it.kind === kind), ok = all.find(it => it.ok), show = ok || all[0];
+    const newer = ok && all[0] !== ok ? all[0] : null;   // nyere søk av samme type som mislyktes
+    used.push(show); if (newer) used.push(newer);
+    return `<div class="detpart"><div class="dt"><span class="glabel">${DET_TYPE[kind]}</span>${detStatus(show)}</div>
+      <small class="muted-s">${detAt(show)}${show.detective ? ' · detektiv ' + esc(show.detective) : ''}</small>
+      ${newer ? `<small class="muted-s" style="display:block">Nyere søk ${detAt(newer)} mislyktes, så dette er det siste som lyktes.</small>` : ''}
+      ${detBody(show)}</div>`;
+  };
+  return {used, html: `<div class="prow"><div class="t"><b>${esc(top.target)}</b><span><small>siste søk ${detAt(top)}</small></span></div>${kinds.map(part).join('')}</div>`};
 }
 function renderDetective(g) {
   const el = $('detective'), D = g && g.extra && g.extra.detective;
@@ -1554,13 +1577,14 @@ function renderDetective(g) {
   if (!D) return;
   const now = Date.now() / 1000, items = D.items || [], act = D.active || [];
   const head = [D.total != null ? `${nf.format(D.total)} søk totalt` : '', fetchedTxt(D)].filter(Boolean).join(' · ');
+  const last = items.length ? detLatest(items) : null, rest = last ? items.filter(it => !last.used.includes(it)) : [];
   put(el, `<div class="ch"><h2>Detektiv</h2><span>${head}</span></div>
     ${act.length ? hk('d:active', `<div><p class="glabel" style="margin:0 0 4px">Pågående søk</p><ul class="xl">${act.map(a => `<li><span>${esc(a.type || 'Søk')} etter ${esc(a.target || '?')}</span>
       <span>${a.ends_at && a.ends_at > now ? `ferdig om ${cdl(a.ends_at)}` : '<small>ferdig, henter resultatet …</small>'}</span></li>`).join('')}</ul></div>`) : ''}
-    ${items.length ? hk('d:last', `<div><p class="glabel" style="margin:${act.length ? 12 : 0}px 0 4px">Siste søk</p>${detLatest(items[0])}</div>`)
+    ${last ? hk('d:last', `<div><p class="glabel" style="margin:${act.length ? 12 : 0}px 0 4px">Siste søk</p>${last.html}</div>`)
       : `<p class="muted" style="margin:0">Ingen detektivsøk ennå. Når du søker etter en spiller under «Standard detektiv» i spillet, kommer resultatet her.</p>`}
-    ${items.length > 1 ? hk('d:hist', `<div><p class="glabel">Tidligere søk</p><ul class="xl">${items.slice(1, 10).map(it => `<li><span>${esc(it.target || it.type || 'Detektiv')} <small>${esc(DET_TYPE[it.kind] || '')}</small><br><small>${detSummary(it)}</small></span>
-      <span>${detStatus(it)}<br><small>${esc(detWhen(it.at) || it.when || '')}</small></span></li>`).join('')}</ul></div>`) : ''}
+    ${rest.length ? hk('d:hist', `<div><p class="glabel">Tidligere søk</p><ul class="xl">${rest.slice(0, 9).map(it => `<li><span>${esc(it.target || it.type || 'Detektiv')} <small>${esc(DET_TYPE[it.kind] || '')}</small><br><small>${detSummary(it)}</small></span>
+      <span>${detStatus(it)}<br><small>${detAt(it)}</small></span></li>`).join('')}</ul></div>`) : ''}
     ${D.detectives != null ? hk('d:stat', `<p class="muted-s" style="margin:10px 0 0">${D.detectives} aktive detektiver${D.chance_info != null ? ` · sjanse ${D.chance_info} % for informasjonssøk og ${D.chance_city} % for bysøk` : ''}</p>`) : ''}`);
 }
 
