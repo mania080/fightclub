@@ -55,6 +55,7 @@ class GmSync:
         self.game_since = {}     # handling -> når den sist byttet klar/ikke klar (unix)
         self.counters = {}
         self.game_seen = None
+        self.extra_wake = threading.Event()   # vekker henting av ekstra spillersider (f.eks. når et detektivsøk er ferdig)
         db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
         cols = [r[1] for r in db.execute("PRAGMA table_info(fights)")]
         if "match_id" not in cols:
@@ -808,6 +809,9 @@ class GmSync:
         "vote": ("vote_for_us", 900), "poker": ("poker", 1800), "bullets": ("buy_bullets", 600),
         # GM Hub (bare for kontoer med crew-tilgang; svarer spillet med feil, prøves det igjen om 6 timer). Bare lesing.
         "hubtest": ("api:trelloHub/getMyCards", 300), "hubdiscuss": ("api:trelloHub/getDiscussionCards", 300),
+        # Standard detektiv: pågående søk og søkehistorikken (side 1). Hentes også rett etter at spillets strøm sier at et søk
+        # er ferdig (standardDetectiveEvent). Siden leses bare: appen starter aldri søk.
+        "detective": ("detective_search", 900),
     }
     HUB_KEYS = ("shortGmId", "name", "priority", "priorityTitle", "envLabel", "envState", "checkItemsDone", "checkItemsTotal", "commentsCount",
                 "unreadCommentCount", "unreadMentionCount", "testWaitDays", "listName", "isBacklog", "votes", "epicShortGmId", "epicName",
@@ -850,6 +854,8 @@ class GmSync:
                 x["labels"] = [l.get("name") for l in c.get("labels") or [] if l.get("name")]
                 cards.append(x)
             return {"cards": cards}
+        if name == "detective":
+            return self._parse_detective(page)
         L = self._lines(page)
         val = lambda key: next((L[i + 1] for i, l in enumerate(L[:-1]) if l == key), None)
         pre = lambda key: next((l[len(key):].strip() for l in L if l.startswith(key)), None)
@@ -965,6 +971,122 @@ class GmSync:
                     "factories": facs}
         return None
 
+    # ---------- Standard detektiv (?side=detective_search), bare lesing ----------
+    DET_KEEP = 12   # så mange søk fra historikken tas med (siden viser 25)
+
+    @staticmethod
+    def _det_lines(frag):
+        """HTML-bit fra detektivsiden -> tekstlinjer, uten pålogget-prikken spillet setter foran navn."""
+        b = re.sub(r"<script.*?</script>", " ", frag or "", flags=re.S)
+        b = re.sub(r"<i[^>]*>\s*(?:&#8226;|•)\s*</i>", "", b)
+        b = re.sub(r"</span>\s*<span", "</span> <span", b)
+        b = re.sub(r"</div>|<br\s*/?>", "\n", b)
+        x = html.unescape(re.sub(r"<[^>]+>", "", b))
+        return [s for s in (" ".join(p.split()) for p in x.split("\n")) if s]
+
+    def _det_when(self, txt):
+        """«Idag 20:10», «Igår 18:55», «15.12.2026 22:10» eller «Sist sett 29.10.2026 13:06» (spillets tid) -> unix"""
+        m = re.search(r"(Idag|Igår|(\d\d)\.(\d\d)\.(\d{4}))\s+(\d\d):(\d\d)(?::(\d\d))?", txt or "")
+        if not m:
+            return None
+        if m.group(2):
+            d = datetime(int(m.group(4)), int(m.group(3)), int(m.group(2)))
+        else:
+            d = self.now() - timedelta(days=1 if m.group(1) == "Igår" else 0)
+        return datetime(d.year, d.month, d.day, int(m.group(5)), int(m.group(6)), int(m.group(7) or 0), tzinfo=self.tz).timestamp()
+
+    @staticmethod
+    def _det_noun(s):
+        """«en Pansret hummer» -> «Pansret hummer»"""
+        s = " ".join(html.unescape(s).split())
+        return re.sub(r"^(en|et|ei) ", "", s)
+
+    def _det_item(self, when, msg):
+        L = self._det_lines(msg)
+        t = " ".join(L)
+        wl = " ".join(self._det_lines(when))
+        it = {"at": self._det_when(wl), "when": wl, "lines": L[:24]}
+        m = re.match(r"(Informasjonssøk|Bysøk|Crate [^:]{1,40}):", t)
+        typ = m.group(1) if m else None
+        it["type"] = typ
+        it["kind"] = "info" if typ == "Informasjonssøk" else "city" if typ == "Bysøk" else "crate" if typ else "other"
+        m = re.search(r"Detektiv (.+?) - søket etter (.+?) (lyktes|mislyktes)\.", t)
+        if m:
+            it.update(detective=m.group(1), target=m.group(2), ok=m.group(3) == "lyktes")
+        elif it["kind"] == "other":
+            m = re.match(r"(.+?) har blitt drept eller deaktivert", t)
+            if m:
+                it.update(target=m.group(1), dead=True)
+        m = re.search(r'href="\?side=user&(?:amp;)?id=(\d+)"', msg)
+        if m and it.get("target"):
+            it["target_id"] = int(m.group(1))
+        if it["kind"] == "info" and it.get("ok"):
+            it["bunker"] = "sist observert i bunker" in t
+            it["nothing"] = "ingen bosted eller forsvar" in t
+            m = re.search(r"<b>([^<]+)</b>\s*som bosted", msg)
+            if m:
+                it["residence"] = self._det_noun(m.group(1))
+            m = re.search(r"<b>([^<]+)</b>\s*\((\d[\d ]*) kuler\)\s*som forsvar", msg)
+            if m:
+                it["defence"], it["bullets"] = self._det_noun(m.group(1)), int(m.group(2).replace(" ", ""))
+            m = re.search(r"forsvar på (\d[\d ]*) kuler pga\. familiemedlemskap i ([^.]+)", t)
+            if m:
+                it["family_bullets"], it["family"] = int(m.group(1).replace(" ", "")), m.group(2).strip()
+            m = re.search(r"skade spilleren er på (\d+) ?%", t)
+            if m:
+                it["chance"] = int(m.group(1))
+            m = re.search(r"Vedkommende har (\d+|ingen) (?:aktive )?\w+(?: \((.+?)\))?\.", t)
+            if m:
+                it["cs"] = 0 if m.group(1) == "ingen" else int(m.group(1))
+                if m.group(2):
+                    it["cs_names"] = m.group(2)
+            m = re.search(r"Forsinkelse før hendelser oppdages: ([\d dtms]+)", t)
+            if m:
+                it["delay"] = self._dur(m.group(1))
+        if it["kind"] == "city" and it.get("ok"):
+            cities = []
+            for c, seen in re.findall(r'<span class="city-name">([^<]+?):?</span>\s*<span class="city-last-seen">(.*?)</span>\s*</div>', msg, re.S):
+                s = " ".join(self._det_lines(seen))
+                cities.append({"city": " ".join(html.unescape(c).split()), "seen": self._det_when(s), "never": "Aldri" in s})
+            it["cities"] = cities
+            m = re.search(r"mest sannsynlig at brukeren befinner seg i (.+?)\s*\.", t)
+            it["likely"] = m.group(1) if m else None
+            m = re.search(r"Detektiv ([^.:\-]+?) (?:mener det er|kan ikke fastslå)", t)
+            if m:
+                it["by"] = m.group(1)
+            it["unsure"] = "kan ikke fastslå" in t
+            m = re.search(r"[Kk]ollega (.+?) (?:er ikke enig, .+?|sier at .+?) er i (.+?)\s*\.", t)
+            if m:
+                it["second"] = {"name": m.group(1), "city": m.group(2)}
+        return it
+
+    def _parse_detective(self, page):
+        if "detective-search-history" not in page and "detective-active-searches" not in page and "Søks alternativer" not in page:
+            return None   # en annen side (f.eks. sperret inne): behold forrige
+        now = time.time()
+        active = []
+        for sid, msg in re.findall(r'data-search-id="(\d+)"[^>]*>\s*<div class="msg"[^>]*>(.*?)</div>', page, re.S):
+            t = " ".join(self._det_lines(msg))
+            m = re.search(r'initializeCountdownNoRefresh\("[^"]*",\s*(\d+)\)', msg)
+            left = int(m.group(1)) if m else None
+            mt = re.match(r"(\w+):", t)
+            mn = re.search(r"Søket etter (.+?) utføres", t)
+            active.append({"id": int(sid), "type": mt.group(1) if mt else None, "target": mn.group(1) if mn else None, "left": left,
+                           "ends_at": now + left if left is not None else self._det_when(t), "text": t})
+        items = []
+        j = page.find('id="detective-search-history-body"')
+        body = page[j:page.find("</tbody>", j)] if j >= 0 else ""
+        for when, msg in re.findall(r"<tr[^>]*>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*</tr>", body, re.S)[:self.DET_KEEP]:
+            try:
+                items.append(self._det_item(when, msg))
+            except Exception as e:   # en rad vi ikke forstår skal ikke stoppe resten
+                print("gm-detektiv: kunne ikke lese en rad:", e, flush=True)
+                items.append({"kind": "other", "when": " ".join(self._det_lines(when)), "lines": self._det_lines(msg)[:24]})
+        num = lambda rx: (lambda m: int(m.group(1)) if m else None)(re.search(rx, page))
+        return {"active": active, "items": items, "total": num(r'id="detective-search-count">(\d+)<'),
+                "detectives": num(r"Du har <b>(\d+) aktive detektiver"),
+                "chance_info": num(r"sjanse for informasjonssøk:</b>\s*(\d+)\s*%"), "chance_city": num(r"sjanse for bysøk:</b>\s*(\d+)\s*%")}
+
     def _extra_tick(self):
         """Kalles jevnlig: henter den siden som har ventet lengst over sin tid (maks én side per gang)."""
         with self.lock:
@@ -1015,7 +1137,8 @@ class GmSync:
         if data is None:
             return   # f.eks. sperret inne: behold forrige
         data["fetched"] = now
-        nxt = [data.get("next")] if name == "lotto" else [r.get("next") for r in data.get("owned", [])] if name == "firma" else []
+        nxt = [data.get("next")] if name == "lotto" else [r.get("next") for r in data.get("owned", [])] if name == "firma" \
+            else [a.get("left") for a in data.get("active", [])] if name == "detective" else []
         nxt = [x for x in nxt if x]
         if nxt:
             data["refresh_at"] = now + min(nxt) + 20
@@ -1024,10 +1147,12 @@ class GmSync:
         self.game["extra"] = ex
         self.bump()
 
-    def extra_refresh(self, name):
-        """Hent en side snart (f.eks. kuler etter reise)."""
+    def extra_refresh(self, name, now=False):
+        """Hent en side snart (f.eks. kuler etter reise). now=True: med en gang, hvis dashbordet er åpent."""
         if self._extra_last is not None:
             self._extra_last[name] = 0
+            if now:
+                self.extra_wake.set()
 
     def _extra_loop(self):
         time.sleep(30)
@@ -1037,7 +1162,9 @@ class GmSync:
             except Exception as e:
                 print("gm-ekstra feil:", e, flush=True)
             first_round = self._extra_last is not None and any(n not in self._extra_last for n in self.EXTRA)
-            time.sleep(6 if first_round else 25)   # første runde etter oppstart går raskere
+            if self.extra_wake.wait(6 if first_round else 25):   # første runde etter oppstart går raskere
+                self.extra_wake.clear()
+                time.sleep(3)   # gi spillet et øyeblikk til å lagre det som skjedde
 
     # ---------- FAQ og Wanted-forklaring fra spillet (krav til achievements), hentes maks én gang i døgnet ----------
     FAQ_IDS = ("achievements", "onlineStreak", "crime", "weaponsTraining", "fightclub", "privateClinicRaid", "crates",
@@ -1248,6 +1375,10 @@ class GmSync:
                 print("gm-live: penger endret", self._last_cash, "->", cash, flush=True)
                 self.poke()
             self._last_cash = cash
+        elif event == "standardDetectiveEvent":
+            # Et detektivsøk (eller en crate) er ferdig: hent detektivsiden med en gang, så resultatet kommer på siden
+            print("gm-live:", event, data[:300], flush=True)
+            self.extra_refresh("detective", now=True)
         elif event == "authFailed":
             self.sse_blocked_until = time.time() + 600
             self._set_sse("sperret", "Spillet avviste live-strømmen (utlogget?). Bruker vanlig henting.")
