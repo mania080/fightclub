@@ -89,6 +89,9 @@
   .seg-btns button + button { border-left: 1px solid var(--line); }
   .seg-btns button[aria-pressed="true"] { background: var(--plate-2); color: var(--chalk); font-weight: 600; }
   .seg-btns button:focus-visible { outline: 2px solid var(--gold); }
+  #auctions .xl li > span:last-child { white-space: nowrap; }
+  .linkbtn { all: unset; cursor: pointer; color: var(--gold); text-transform: none; letter-spacing: 0; }
+  .linkbtn:focus-visible { outline: 2px solid var(--gold); }
   .gopts { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; font-size: 13px; color: var(--dim); }
   .gopts > span { display: inline-flex; gap: 6px; align-items: center; }
   .gsum { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -391,6 +394,7 @@
     <section class="card" id="ach" data-sec="ach" hidden></section>
     <section class="card" id="stats" data-sec="stats" hidden></section>
     <section class="card" id="econ" data-sec="econ" hidden></section>
+    <section class="card" id="auctions" data-sec="auctions" hidden></section>
     <section class="card" id="season" data-sec="season" hidden></section>
     <section class="card" id="luck" data-sec="luck" hidden></section>
     <section class="card" id="gear" data-sec="gear" hidden></section>
@@ -1174,6 +1178,7 @@ const ago = t => { if (!t) return ''; const m = Math.floor((Date.now() / 1000 - 
 function renderGame(g) {
   gameG = g || null;
   renderExtra(g);
+  renderAuctions(g);
   if (g && g.timers && g.timers.items && Date.now() / 1000 - g.timers.fetched < 20) {
     let ch = false;
     for (const it of g.timers.items) if (it.sec != null && TIMER_KEYS[it.label] && it.sec > (cdSeen[it.label] || 0) && it.sec < 1800) { cdSeen[it.label] = it.sec; ch = true; }
@@ -1202,6 +1207,7 @@ function renderGame(g) {
     if (alertOn('shot')) notifyOnce('shot-' + g.shot_at, 'Gambino Mafia', 'Noen skjøt på deg!', 'fight');
   }
   for (const x of liveItems(g).filter(x => x.at)) alerts.push(hk('live:' + x.k, `<span class="galert">${esc(x.txt)}</span>`));
+  for (const a of aucOutbid(g)) alerts.push(hk('a:now', `<span class="galert bad">Overbudt på auksjon: ${esc(a.title || '#' + a.id)}${a.high_user ? ` (${esc(a.high_user)}, ${money(a.high_bid)})` : ''}</span>`));
   if (g.companyPayout) alerts.push('<span class="galert">Firma: utbetaling klar!</span>');
   if (g.pokerResult) alerts.push('<span class="galert">5-korts poker: resultat!</span>');
   if (g.airRaidMessage) alerts.push(`<span class="galert bad">Flyangrep${g.airRaidMessageText ? ': ' + esc(String(g.airRaidMessageText).replace(/<[^>]+>/g, '')) : ''}</span>`);
@@ -1403,6 +1409,83 @@ function renderExtra(g) {
   }
 }
 
+// ---------- Auksjoner du er med i (serveren bare leser auksjonslisten fra spillet; appen byr aldri) ----------
+const AUC_RES = {won: ['Vunnet', 'win'], lost: ['Tapt', 'loss'], sold: ['Solgt', 'win'], unsold: ['Ikke solgt', 'muted'],
+  stopped: ['Stoppet av crew', 'loss'], removed: ['Fjernet før slutt', 'muted'], unknown: ['Ferdig', 'muted']};
+const aucAmt = (a, k) => a[k] != null ? money(a[k]) : a.txt && a.txt[k] ? esc(a.txt[k]) : '–';
+const aucWhen = t => { const d = new Date(t * 1000), p = n => String(n).padStart(2, '0');
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+// Nedtelling med enheter («20 min 49 s»), så den ikke ser ut som et klokkeslett
+const aucLeft = sec => { sec = Math.max(0, Math.round(sec)); const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return d ? `${d} d ${h} t` : h ? `${h} t ${m} min` : m ? `${m} min ${s} s` : `${s} s`; };
+const cdl = at => `<b data-cdl="${at}">${aucLeft(at - Date.now() / 1000)}</b>`;
+setInterval(() => document.querySelectorAll('[data-cdl]').forEach(el => { const l = Number(el.dataset.cdl) - Date.now() / 1000; el.textContent = l > 0 ? aucLeft(l) : 'nå'; }), 1000);
+const aucOutbid = g => ((g && g.auctions && g.auctions.mine) || []).filter(a => a.bidder && a.lead === false);
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-aucothers]')) return;
+  localStorage.setItem('aucOthers', localStorage.getItem('aucOthers') === '1' ? '0' : '1');
+  renderAuctions(gameG);
+});
+function renderAuctions(g) {
+  const el = $('auctions'), A = g && g.auctions;
+  el.hidden = !A;
+  if (!A) return;
+  const now = Date.now() / 1000;
+  const mine = A.mine || [], others = A.others || [], hist = A.history || [];
+  const bids = mine.filter(a => a.bidder), lead = bids.filter(a => a.lead), out = aucOutbid(g);
+  const tied = bids.reduce((t, a) => t + (a.my_bid || 0), 0), back = out.reduce((t, a) => t + (a.my_bid || 0), 0);
+  const ends = a => !a.end_at ? '' : a.end_at > now ? `slutter om ${cdl(a.end_at)}` : 'slutter nå';
+  const nbids = a => `${nf.format(a.total_bids || 0)} bud`;
+  const row = a => {
+    const st = [];
+    if (a.seller) st.push('<b class="me-row">Du selger</b>');
+    else if (a.lead) st.push('<b class="win">Du leder</b>');
+    else if (a.lead === false) st.push(`<b class="loss">Overbudt${a.high_user ? ' av ' + esc(a.high_user) : ''}</b>`);
+    else st.push('<b>Du har budt</b>');
+    if (a.bidder && a.my_bid != null) st.push('ditt bud ' + money(a.my_bid));
+    if (a.bidder && !a.lead && a.suggestion) st.push(`neste bud minst ${nf.format(a.suggestion)} €`);
+    if (a.seller) {
+      st.push('utropspris ' + aucAmt(a, 'bid_start'));
+      if (a.high_user) st.push('høyeste: ' + esc(a.high_user));
+      if (a.net) st.push(`≈ ${money(a.net)} til deg etter 15 % skatt`);
+    } else if (a.enlister) st.push('selger ' + esc(a.enlister));
+    st.push(nbids(a));
+    const soon = a.end_at && a.end_at > now && a.end_at - now < 1800;
+    return `<li><span>${esc(a.title || 'Auksjon #' + a.id)}<br><small>${st.join(' · ')}</small>${soon ? `<br><small class="loss">Under 30 min igjen: nye bud forlenger auksjonen${a.renew ? ' (' + esc(a.renew) + ')' : ''}</small>` : ''}</span>
+      <span><b>${aucAmt(a, 'high_bid')}</b><br><small>${ends(a)}</small></span></li>`;
+  };
+  const other = a => `<li><span>${esc(a.title || 'Auksjon #' + a.id)}<br><small>${a.enlister ? 'selger ' + esc(a.enlister) + ' · ' : ''}${nbids(a)}${a.high_user ? ' · høyeste: ' + esc(a.high_user) : ''}</small></span>
+      <span><b>${a.high_bid != null || (a.txt && a.txt.high_bid) ? aucAmt(a, 'high_bid') : aucAmt(a, 'bid_start')}</b><br><small>${ends(a)}</small></span></li>`;
+  const past = a => {
+    const [txt, cls] = AUC_RES[a.result] || AUC_RES.unknown;
+    const d = a.result === 'won' ? `for ${aucAmt(a, 'high_bid')}`
+      : a.result === 'lost' ? `${a.high_user ? 'vinner ' + esc(a.high_user) + ' · ' : ''}${aucAmt(a, 'high_bid')}${a.my_bid != null ? ' · ditt bud ' + money(a.my_bid) + ' kommer tilbake' : ''}`
+      : a.result === 'sold' ? `for ${aucAmt(a, 'high_bid')}${a.high_user ? ' til ' + esc(a.high_user) : ''}${a.net ? ` · ≈ ${money(a.net)} til deg` : ''}`
+      : a.result === 'unsold' ? 'ingen bud' : '';
+    return `<li><span>${esc(a.title || 'Auksjon #' + a.id)}<br><small>${d}${a.confirmed ? '' : `${d ? ' · ' : ''}siste kjente stand`}</small></span>
+      <span><b class="${cls}">${txt}</b><br><small>${a.closed_at ? aucWhen(a.closed_at) : ''}</small></span></li>`;
+  };
+  const showOthers = localStorage.getItem('aucOthers') === '1';
+  put(el, `<div class="ch"><h2>Auksjoner</h2><span>${A.count ? A.count + ' aktive · ' : ''}${A.fetched ? fetchedTxt(A) : 'ikke hentet ennå'}</span></div>
+    ${bids.length ? hk('a:sum', `<div class="kv" style="margin:0 0 6px">
+      <div><b class="${lead.length ? 'win' : ''}">${lead.length}</b><small>du leder</small></div>
+      <div><b class="${out.length ? 'loss' : ''}">${out.length}</b><small>overbudt</small></div>
+      <div><b>${money(tied)}</b><small>bundet i bud${back ? ` · ${money(back)} kommer tilbake når auksjonene er ferdige` : ''}</small></div>
+    </div>`) : ''}
+    ${mine.length ? hk('a:mine', `<div><p class="glabel" style="margin:0 0 4px">Du er med i</p><ul class="xl">${mine.map(row).join('')}</ul></div>`)
+      : `<p class="muted" style="margin:0">${others.length ? 'Du er ikke med i noen av de aktive auksjonene.' : 'Ingen aktive auksjoner nå.'} Når du byr på eller selger noe, dukker det opp her.</p>`}
+    ${others.length ? hk('a:others', `<div><p class="glabel">Andre aktive · <button type="button" class="linkbtn" data-aucothers="1">${showOthers ? 'skjul' : 'vis ' + others.length}</button></p>${showOthers ? `<ul class="xl">${others.map(other).join('')}</ul>` : ''}</div>`) : ''}
+    ${hist.length ? hk('a:hist', `<div><p class="glabel">Ferdige</p><ul class="xl">${hist.slice(0, 10).map(past).join('')}</ul></div>`) : ''}`);
+  if (alertOn('auction')) {
+    for (const a of out) if (a.outbid_at && now - a.outbid_at < 900)
+      notifyOnce(`auc-out-${a.id}-${a.outbid_at}`, 'Auksjon', `${a.high_user || 'Noen'} bød over deg på ${a.title}: ${money(a.high_bid)}`, 'fight');
+    for (const a of mine) if (a.end_at && a.end_at > now && a.end_at - now < 1800)
+      notifyOnce(`auc-30-${a.id}`, 'Auksjon', `Under 30 min igjen: ${a.title}`);
+    for (const a of hist) if (a.confirmed && a.closed_at && now - a.closed_at < 900 && (a.result === 'won' || a.result === 'sold'))
+      notifyOnce(`auc-${a.result}-${a.id}`, 'Auksjon', a.result === 'won' ? `Du vant ${a.title} for ${money(a.high_bid)}` : `${a.title} ble solgt for ${money(a.high_bid)}`);
+  }
+}
+
 // ---------- Tilpass rett på siden: skjul/fell sammen kort, skru av enkelttall ----------
 let editing = false;
 let collapsed = new Set(JSON.parse(localStorage.getItem('gmCollapsed') || '[]'));
@@ -1413,7 +1496,7 @@ function hk(key, html) {
   if (!shown(key) && !editing) return '';
   return html.replace(/^(\s*<\w+)/, `$1 data-hk="${esc(key)}"${shown(key) ? '' : ' data-hid="1"'}`).replace(/data-hid="1"( class=")?/, (m, c) => c ? 'class="hid ' : 'class="hid"');
 }
-const CARD_KIND = Object.fromEntries(['now', 'profile', 'ach', 'stats', 'econ', 'season', 'luck', 'gear', 'notices', 'nfamily', 'ndiscuss', 'ntest'].map(k => [k, ['game', 'Spillet']]));
+const CARD_KIND = Object.fromEntries(['now', 'profile', 'ach', 'stats', 'econ', 'auctions', 'season', 'luck', 'gear', 'notices', 'nfamily', 'ndiscuss', 'ntest'].map(k => [k, ['game', 'Spillet']]));
 function decorateCards() {
   document.querySelectorAll('.card[data-sec]').forEach(card => {
     const k = card.dataset.sec, head = card.querySelector(':scope > .ch');
@@ -1440,7 +1523,7 @@ function decorateCards() {
 // ---------- Brettet: kortene i én rekkefølge, brede over hele siden, smale fordelt i to balanserte kolonner ----------
 // Smale kort som står etter hverandre deles på to kolonner (hvert kort i den korteste kolonnen), så det ikke blir tomrom.
 // Står et smalt kort alene, går det over hele bredden. Lagres per nettleser i gmBoard {order, size}.
-const BOARD_DEF = [['now', 'wide'], ['profile', 'half'], ['ach', 'half'], ['stats', 'wide'], ['econ', 'half'], ['season', 'half'], ['luck', 'half'], ['gear', 'half'], ['notices', 'half'], ['nfamily', 'half'], ['ndiscuss', 'half'], ['ntest', 'half'], ['pick', 'wide'], ['fchead', 'wide'], ['chart', 'wide'],
+const BOARD_DEF = [['now', 'wide'], ['profile', 'half'], ['ach', 'half'], ['stats', 'wide'], ['econ', 'half'], ['auctions', 'half'], ['season', 'half'], ['luck', 'half'], ['gear', 'half'], ['notices', 'half'], ['nfamily', 'half'], ['ndiscuss', 'half'], ['ntest', 'half'], ['pick', 'wide'], ['fchead', 'wide'], ['chart', 'wide'],
   ['goal', 'half'], ['week', 'half'], ['today', 'half'], ['recent', 'half'], ['opps', 'half']];
 const FIXED_WIDE = new Set(['fchead']);
 function loadBoard() {
@@ -1576,7 +1659,7 @@ $('editDone').addEventListener('click', () => setEditing(false));
 const PRESETS = {
   all: [],
   compact: ['sec:profile', 'sec:ach', 'sec:stats', 'sec:econ', 'sec:season', 'sec:luck', 'sec:gear', 'sec:notices', 'sec:nfamily', 'sec:ndiscuss', 'sec:ntest', 'sec:chart', 'sec:week', 'sec:today', 'sec:opps', 'bank', 'bullets', 'points', 'Daglig oppdrag', 'Lotto', 'Sykehus'],
-  fc: ['sec:now', 'sec:profile', 'sec:ach', 'sec:stats', 'sec:econ', 'sec:season', 'sec:luck', 'sec:gear', 'sec:notices', 'sec:nfamily', 'sec:ndiscuss', 'sec:ntest'],
+  fc: ['sec:now', 'sec:profile', 'sec:ach', 'sec:stats', 'sec:econ', 'sec:auctions', 'sec:season', 'sec:luck', 'sec:gear', 'sec:notices', 'sec:nfamily', 'sec:ndiscuss', 'sec:ntest'],
   game: ['sec:fchead', 'sec:chart', 'sec:goal', 'sec:week', 'sec:today', 'sec:recent', 'sec:opps'],
 };
 document.addEventListener('click', e => {
@@ -1602,7 +1685,7 @@ document.addEventListener('click', e => {
 });
 
 // ---------- Tilpass: hva som vises på hele siden (lagres i nettleseren) ----------
-const SECTIONS = [['now', 'Akkurat nå'], ['profile', 'Rank og level'], ['ach', 'Achievements'], ['stats', 'Statistikk'], ['econ', 'Eiendeler og inntekt'], ['season', 'Sesong'], ['luck', 'Lotto, poker og stemmer'], ['gear', 'Utstyr og status'], ['notices', 'Varsler fra spillet'], ['nfamily', 'Familie'], ['ndiscuss', 'Til diskusjon'], ['ntest', 'Klar til test'], ['pick', 'Anbefalt FC-kamp'], ['fchead', 'FC-rating og belte'], ['chart', 'Rating over tid'], ['goal', 'Veien til Proff/Mester'], ['week', 'Denne uka'], ['today', 'I dag i Fight club'], ['recent', 'Siste kamper'],
+const SECTIONS = [['now', 'Akkurat nå'], ['profile', 'Rank og level'], ['ach', 'Achievements'], ['stats', 'Statistikk'], ['econ', 'Eiendeler og inntekt'], ['auctions', 'Auksjoner'], ['season', 'Sesong'], ['luck', 'Lotto, poker og stemmer'], ['gear', 'Utstyr og status'], ['notices', 'Varsler fra spillet'], ['nfamily', 'Familie'], ['ndiscuss', 'Til diskusjon'], ['ntest', 'Klar til test'], ['pick', 'Anbefalt FC-kamp'], ['fchead', 'FC-rating og belte'], ['chart', 'Rating over tid'], ['goal', 'Veien til Proff/Mester'], ['week', 'Denne uka'], ['today', 'I dag i Fight club'], ['recent', 'Siste kamper'],
   ['opps', 'Motstandere']];
 function applySections() {
   document.querySelectorAll('[data-sec]').forEach(el => el.classList.toggle('off', !shown('sec:' + el.dataset.sec)));
@@ -1695,6 +1778,7 @@ function renderAlerts() {
       <label><input type="checkbox" data-alert="fight" ${alertOn('fight') ? 'checked' : ''}> FightClub kamp (klar, ikke inne, noen ligger ute)</label>
       <label><input type="checkbox" data-alert="train" ${alertOn('train') ? 'checked' : ''}> FightClub trening</label>
       <label><input type="checkbox" data-alert="shot" ${alertOn('shot') ? 'checked' : ''}> Noen skjøt på deg</label>
+      <label><input type="checkbox" data-alert="auction" ${alertOn('auction') ? 'checked' : ''}> Auksjoner (noen byr over deg, under 30 min igjen, vunnet/solgt)</label>
       <button class="btn" type="button" data-test="fight">Test kamp</button>
       <button class="btn" type="button" data-test="train">Test trening</button>
       ${!window.isSecureContext || !('Notification' in window) ? '' : Notification.permission !== 'granted' ? `<button class="btn" type="button" data-perm="1">${Notification.permission === 'denied' ? 'Skrivebordsvarsler er blokkert i nettleseren' : 'Slå på skrivebordsvarsler'}</button>` : ''}

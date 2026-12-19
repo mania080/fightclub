@@ -60,6 +60,12 @@ class GmSync:
         if "match_id" not in cols:
             db.execute("ALTER TABLE fights ADD COLUMN match_id INTEGER")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS fights_match ON fights(match_id) WHERE match_id IS NOT NULL")
+        # Auksjoner slik vi sist så dem. Spillet viser bare aktive, så historikken finnes bare her.
+        db.execute("""CREATE TABLE IF NOT EXISTS auctions(id INTEGER PRIMARY KEY, title TEXT, enlister TEXT, bid_start INTEGER,
+            bid_increase INTEGER, suggestion INTEGER, end_at REAL, renew TEXT, total_bids INTEGER, high_bid INTEGER, high_user TEXT,
+            you_bid INTEGER NOT NULL DEFAULT 0, my_bid INTEGER, lead INTEGER, outbid_at REAL, bids TEXT,
+            ended INTEGER NOT NULL DEFAULT 0, force_stopped INTEGER NOT NULL DEFAULT 0, me TEXT,
+            first_seen REAL, last_seen REAL, gone_at REAL, raw TEXT)""")
         db.commit()
 
     # ---------- innstillinger ----------
@@ -1252,7 +1258,227 @@ class GmSync:
             self._set_sse("sperret", "Spillet har for mange åpne faner for brukeren din. Live er av i 15 min, vanlig henting brukes.")
             return "stop"
 
+    # ---------- Auksjoner (bare lesing) ----------
+    # Spillets egen auksjonsside spør POST api/auction/getAuctions hvert 5. s. Vi spør bare når menytelleren «auction»
+    # viser aktive auksjoner, eller når vi selv vet om en som ikke er ferdig, og mye sjeldnere. api/auction/addBid
+    # brukes aldri: appen byr ikke. Spillet viser bare aktive auksjoner, så alt vi ser lagres i tabellen auctions.
+    AUC_EVERY = 60            # aktive auksjoner og dashbordet er åpent
+    AUC_EVERY_IDLE = 300      # aktive auksjoner, ingen åpen side
+    AUC_EVERY_END = 15        # siste 30 min av en auksjon du er med i og siden er åpen (60 s ellers)
+    AUC_EVERY_UNKNOWN = 900   # menytelleren er ikke lest ennå
+    AUC_TAX = 0.15            # «Staten krever 15% skatt av vinnerbudet»
+    _auc_last = 0.0
+    _auc_backoff = 0.0
+    _auc_cnt = None
+    _AUC_MINE = "(you_bid=1 OR my_bid IS NOT NULL OR (me IS NOT NULL AND lower(coalesce(enlister,''))=lower(me)))"
+
+    @staticmethod
+    def _amount(v):
+        """Beløp fra spillet: tall, eller tekst som «1 500 000 €» / «1.500.000». None hvis det ikke er et tall."""
+        if v is None or isinstance(v, bool):
+            return None
+        if isinstance(v, (int, float)):
+            return int(v)
+        s = re.sub(r"(?<=\d)[ .  ](?=\d{3}(?!\d))", "", str(v))
+        m = re.search(r"-?\d+", s)
+        return int(m.group(0)) if m else None
+
+    @staticmethod
+    def _same(a, b):
+        return bool(a) and bool(b) and str(a).strip().lower() == str(b).strip().lower()
+
+    def _me(self):
+        """Brukernavnet ditt i spillet (fra «Min side»), for å kjenne igjen dine bud og dine auksjoner."""
+        return (((self.game.get("profile") or {}).get("user") or {}).get("name") or "").strip() or None
+
+    def _auction_wait(self):
+        """Sekunder til neste henting av auksjonene, eller None når det ikke trengs nå."""
+        now = time.time()
+        if now < self._auc_backoff:
+            return self._auc_backoff - now
+        if not self._auc_last:
+            return 0   # én gang etter oppstart
+        since = now - self._auc_last
+        cnt = self.counters.get("auction")
+        with self.lock:
+            open_ = self.db.execute("SELECT end_at, " + self._AUC_MINE + " FROM auctions WHERE gone_at IS NULL AND ended=0").fetchall()
+        if cnt is not None and cnt != self._auc_cnt:
+            return max(0, 10 - since)   # telleren endret seg: ny auksjon, eller en er ferdig
+        if not cnt and not open_:
+            return None if cnt == 0 else max(0, self.AUC_EVERY_UNKNOWN - since)
+        watched = self.watched()
+        iv = self.AUC_EVERY if watched else self.AUC_EVERY_IDLE
+        for end_at, mine in open_:
+            if not end_at:
+                continue
+            if mine and end_at - now < 1800:
+                iv = min(iv, self.AUC_EVERY_END if watched else 60)
+            if self._auc_last < end_at + 3 <= now:
+                iv = 0   # rett etter slutt: hent sluttresultatet
+        return max(0, iv - since, 10 - since)
+
+    def _auction_loop(self):
+        time.sleep(40)   # la Fight club, Min side og de andre sidene gå først etter oppstart
+        try:
+            self._auction_publish()   # historikken fra databasen før første henting
+        except Exception as e:
+            print("gm-auksjon: kunne ikke lese databasen:", repr(e), flush=True)
+        while True:
+            try:
+                with self.lock:
+                    conn = self._get("gm_conn")
+                    paused = (self._get("gm_status") or {}).get("paused")
+                wait = None if not conn or paused else self._auction_wait()
+                if wait is not None and wait <= 0:
+                    self._auction_fetch(conn)
+            except Exception as e:   # uventet format o.l.: vent 10 min i stedet for å mase
+                print("gm-auksjon feil:", repr(e), flush=True)
+                self._auc_backoff = time.time() + 600
+            time.sleep(5)
+
+    def _auction_fetch(self, conn):
+        self._auc_last = time.time()
+        self._auc_cnt = self.counters.get("auction")
+        try:
+            code, text, _ = self._http(conn, "POST", "/api/auction/getAuctions", {})
+            if code == 419:
+                self._refresh_csrf(conn)
+                code, text, _ = self._http(conn, "POST", "/api/auction/getAuctions", {})
+        except GmError as e:
+            print("gm-auksjon: feilet:", e, flush=True)
+            self._auc_backoff = time.time() + 120
+            return
+        if code == 429 or "ANTIBOT" in text:
+            msg = "Spillet ba om antibot-sjekk. Synken er stoppet: løs sjekken i spillet, og trykk «Synk nå» etterpå."
+            print("gm-auksjon:", msg, flush=True)
+            with self.lock:
+                self._status(error=msg, paused=True)
+                self.db.commit()
+            self.bump()
+            return
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        results = data.get("results") if isinstance(data, dict) and data.get("error") is not True else None
+        if code != 200 or not isinstance(results, list):
+            print("gm-auksjon: uventet svar (HTTP", code, "):", text[:160].replace("\n", " "), flush=True)
+            self._auc_backoff = time.time() + 600
+            return
+        self._auction_merge(results, time.time())
+        self._auction_publish()
+
+    def _auction_merge(self, results, now):
+        me = self._me()
+        with self.lock:
+            off = (self._get("gm_fighter") or {}).get("clock_offset") or 0
+            seen = []
+            for a in results:
+                if not isinstance(a, dict) or a.get("id") is None:
+                    continue
+                aid = int(a["id"])
+                seen.append(aid)
+                old = self.db.execute("SELECT you_bid, my_bid, lead, outbid_at, me FROM auctions WHERE id=?", (aid,)).fetchone()
+                who = me or (old[4] if old else None)
+                bids = [{"user": b.get("username"), "bid": self._amount(b.get("bid")), "date": b.get("date")}
+                        for b in (a.get("bids") or []) if isinstance(b, dict)]
+                mine = [b["bid"] for b in bids if b["bid"] is not None and self._same(b["user"], who)]
+                if old and old[1] is not None:
+                    mine.append(old[1])
+                my_bid = max(mine) if mine else None
+                you_bid = 1 if a.get("youHaveGivenBid") or my_bid is not None or (old and old[0]) else 0
+                high_user = a.get("higestBidUser") or None
+                lead = None if not who else (1 if self._same(high_user, who) else 0)
+                outbid_at = old[3] if old else None
+                if old and old[2] == 1 and lead == 0 and you_bid:
+                    outbid_at = now
+                    print(f"gm-auksjon: {high_user} bød over deg på «{a.get('title')}»", flush=True)
+                sec, unix = a.get("endDateSec"), a.get("endDateUnix")
+                if isinstance(sec, (int, float)) and not isinstance(sec, bool) or (isinstance(sec, str) and sec.strip().isdigit()):
+                    end_at = now + float(sec)
+                elif isinstance(unix, (int, float, str)) and str(unix).strip().replace(".", "", 1).isdigit():
+                    u = float(unix)
+                    end_at = (u / 1000 if u > 1e12 else u) - off
+                else:
+                    end_at = None
+                if not old:
+                    print(f"gm-auksjon: ny: {aid} «{a.get('title')}» | felt: {','.join(sorted(a))}", flush=True)
+                self.db.execute(
+                    """INSERT INTO auctions(id, title, enlister, bid_start, bid_increase, suggestion, end_at, renew, total_bids, high_bid,
+                       high_user, you_bid, my_bid, lead, outbid_at, bids, ended, force_stopped, me, first_seen, last_seen, gone_at, raw)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?)
+                       ON CONFLICT(id) DO UPDATE SET title=excluded.title, enlister=excluded.enlister, bid_start=excluded.bid_start,
+                       bid_increase=excluded.bid_increase, suggestion=excluded.suggestion, end_at=excluded.end_at, renew=excluded.renew,
+                       total_bids=excluded.total_bids, high_bid=excluded.high_bid, high_user=excluded.high_user, you_bid=excluded.you_bid,
+                       my_bid=excluded.my_bid, lead=excluded.lead, outbid_at=excluded.outbid_at, bids=excluded.bids, ended=excluded.ended,
+                       force_stopped=excluded.force_stopped, me=excluded.me, last_seen=excluded.last_seen, gone_at=NULL, raw=excluded.raw""",
+                    (aid, a.get("title"), a.get("enlister") or None, self._amount(a.get("bidStart")), self._amount(a.get("bidIncrease")),
+                     self._amount(a.get("bidSuggestion")), end_at, None if a.get("renewTime") in (None, "") else str(a.get("renewTime")),
+                     self._amount(a.get("totalBids")), self._amount(a.get("higestBid")), high_user, you_bid, my_bid, lead, outbid_at,
+                     json.dumps(bids[-30:], ensure_ascii=False), 1 if a.get("auctionEnded") else 0, 1 if a.get("forceStoppedByCrew") else 0,
+                     who, now, now, json.dumps({k: v for k, v in a.items() if k != "bids"}, ensure_ascii=False)))
+            # Borte fra listen = ferdig (spillet viser bare aktive auksjoner)
+            self.db.execute("UPDATE auctions SET gone_at=? WHERE gone_at IS NULL" +
+                            (f" AND id NOT IN ({','.join('?' * len(seen))})" if seen else ""), (now, *seen))
+            # Andres auksjoner trenger vi ikke å huske lenge
+            self.db.execute("DELETE FROM auctions WHERE gone_at < ? AND NOT " + self._AUC_MINE, (now - 7 * 86400,))
+            self.db.commit()
+
+    def _auction_publish(self):
+        """Lager game['auctions'] til dashbordet: dine åpne, andres åpne og dine ferdige (siste 20)."""
+        me_now = self._me()
+        with self.lock:
+            cur = self.db.execute("SELECT * FROM auctions ORDER BY coalesce(end_at, last_seen)")
+            cols = [d[0] for d in cur.description]
+            rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+        mine_open, others, hist = [], [], []
+        for x in rows:
+            me = x["me"] or me_now
+            seller = self._same(x["enlister"], me)
+            bidder = bool(x["you_bid"] or x["my_bid"] is not None)
+            lead = (self._same(x["high_user"], me) if me else None) if bidder else None
+            try:
+                raw = json.loads(x["raw"] or "{}")
+            except ValueError:
+                raw = {}
+            item = {k: x[k] for k in ("id", "title", "enlister", "my_bid", "high_bid", "high_user", "bid_start", "bid_increase",
+                                      "suggestion", "total_bids", "end_at", "renew", "outbid_at", "gone_at", "last_seen")}
+            # Beløp som ikke kunne leses som tall: vis spillets egen tekst
+            item["txt"] = {k: raw[r] for k, r in (("high_bid", "higestBid"), ("bid_start", "bidStart"))
+                           if x[k] is None and isinstance(raw.get(r), str) and raw.get(r)}
+            item.update(seller=seller, bidder=bidder, lead=lead, ended=bool(x["ended"]), force_stopped=bool(x["force_stopped"]))
+            closed = bool(x["ended"] or x["gone_at"])
+            if not closed:
+                if seller or bidder:
+                    try:
+                        item["bids"] = json.loads(x["bids"] or "[]")[-10:]
+                    except ValueError:
+                        item["bids"] = []
+                    if seller and x["high_bid"]:
+                        item["net"] = round(x["high_bid"] * (1 - self.AUC_TAX))
+                    mine_open.append(item)
+                else:
+                    others.append(item)
+            elif seller or bidder:
+                if x["force_stopped"]:
+                    res = "stopped"
+                elif not x["ended"] and x["end_at"] and x["gone_at"] and x["gone_at"] < x["end_at"] - 60:
+                    res = "removed"   # forsvant lenge før sluttid
+                elif seller:
+                    res = "sold" if (x["total_bids"] or 0) > 0 and x["high_bid"] else "unsold"
+                else:
+                    res = "won" if lead else "lost" if lead is False else "unknown"
+                item.update(result=res, confirmed=bool(x["ended"]), closed_at=x["gone_at"] or x["end_at"] or x["last_seen"])
+                if res == "sold":
+                    item["net"] = round(x["high_bid"] * (1 - self.AUC_TAX))
+                hist.append(item)
+        hist.sort(key=lambda i: i["closed_at"] or 0, reverse=True)
+        self.game["auctions"] = {"fetched": self._auc_last or None, "me": me_now, "count": len(mine_open) + len(others),
+                                 "mine": mine_open, "others": others, "history": hist[:20]}
+        self.bump()
+
     def start(self):
         threading.Thread(target=self.loop, daemon=True, name="gm-sync").start()
         threading.Thread(target=self.sse_loop, daemon=True, name="gm-live").start()
         threading.Thread(target=self._extra_loop, daemon=True, name="gm-ekstra").start()
+        threading.Thread(target=self._auction_loop, daemon=True, name="gm-auksjon").start()
