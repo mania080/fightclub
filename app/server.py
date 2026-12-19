@@ -265,6 +265,14 @@ class Handler(BaseHTTPRequestHandler):
                 gm.request_sync(full=bool(f.get("full")))
                 with lock:
                     return self._send(200, {"ok": True, "state": stats()})
+            if self.path == "/api/gm/antibot-solved":
+                # Bare fra knappen i det røde feltet, etter at brukeren selv har løst antibot-sjekken i spillet
+                f = json.loads(self._body() or b"{}")
+                if f.get("confirm") != "løst":
+                    raise ValueError("Bekreft at du har løst antibot-sjekken i spillet selv.")
+                gm.resume_after_antibot()
+                with lock:
+                    return self._send(200, {"ok": True, "state": stats()})
             self._send(404, {"error": "Finnes ikke"})
         except ValueError as e:
             self._send(400, {"error": str(e)})
@@ -400,7 +408,7 @@ if __name__ == "__main__":
     setup()
     gm = GmSync(db, lock, TZ, now,
                 interval_active=int(os.environ.get("GM_INTERVAL", "60")),
-                interval_idle=int(os.environ.get("GM_INTERVAL_IDLE", "600")))
+                interval_idle=int(os.environ.get("GM_INTERVAL_IDLE", "900")))
     gm.snapshot_dir = os.path.join(DATA_DIR, "sider")
     gm.start()
     host = os.environ.get("HOST", "0.0.0.0")

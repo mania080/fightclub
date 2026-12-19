@@ -326,6 +326,14 @@
   .gm ol { margin: 0; padding-left: 20px; font-size: 14px; color: var(--dim); display: grid; gap: 4px; }
   .gm textarea { width: 100%; min-height: 90px; box-sizing: border-box; background: var(--steel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: var(--chalk); font: 13px/1.4 ui-monospace, monospace; }
   .gm[hidden] { display: none; }
+  /* Antibot-vakt: rødt felt øverst på alle sider når appen har stoppet all henting fra spillet */
+  .abar { position: sticky; top: 0; z-index: 60; margin: 0 0 12px; padding: 12px 16px; border-radius: 8px; display: grid; gap: 8px;
+    background: #4f1914; border: 2px solid var(--loss); color: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+  .abar b { font: 700 19px/1.2 var(--cond); letter-spacing: .02em; }
+  .abar p { margin: 0; font-size: 14px; line-height: 1.45; }
+  .abar.warn { background: #463711; border-color: #d9a441; }
+  .abar.warn b { font-size: 17px; }
+  .abar[hidden] { display: none; }
   #opps tr { cursor: pointer; }
   #opps tr:hover td, #opps tr.sel td { background: rgba(255,255,255,.04); }
   tfoot td { border-top: 2px solid var(--line); font-weight: 600; }
@@ -358,6 +366,7 @@
 </head>
 <body>
 <main>
+  <div id="antibotBar" class="abar" role="alert" hidden></div>
   <nav class="topbar">
     <span class="brand">Gambino Mafia <span class="muted" id="who"></span></span>
     <span class="muted" id="liveTxt"></span>
@@ -517,7 +526,9 @@ function render(s) {
   const gmUser = s.gm?.game?.profile?.user?.name, fcNick = s.gm?.fighter?.nick;
   put($('who'), (gmUser ? '· ' + esc(gmUser) : '') + (fcNick && fcNick !== gmUser ? ` <span class="fcnick" title="Navnet ditt i Fight club">· FC: ${esc(fcNick)}</span>` : ''));
   const g = s.gm;
-  put($('liveTxt'), !g || !g.connected ? 'ikke koblet til spillet' : g.paused ? '<span class="loss">synk stoppet</span>'
+  renderAntibot(g);
+  put($('liveTxt'), !g || !g.connected ? 'ikke koblet til spillet' : g.antibot ? '<b class="loss">⚠ ANTIBOT – alt stoppet</b>'
+    : g.paused ? '<span class="loss">all henting stoppet</span>'
     : g.live === 'live' ? '<b class="win">● LIVE</b> fra gambinomafia.no' : 'kobler til spillet …');
 
   // siste kamper
@@ -1043,7 +1054,8 @@ function renderLevel(f) {
 let gameG = null;
 // Varsel: lyd + skrivebordsvarsel én gang per hendelse
 const notified = new Set(JSON.parse(sessionStorage.getItem('fcNotified') || '[]'));
-const TONES = {fight: [880, 660, 880, 660], train: [523, 659, 784], default: [660, 880, 1100]};
+const TONES = {fight: [880, 660, 880, 660], train: [523, 659, 784], default: [660, 880, 1100],
+  antibot: [988, 698, 988, 698, 988, 698, 988, 698]};
 // Én lydkontekst for hele siden. Nettlesere slipper den først løs etter et klikk/tastetrykk på siden.
 let audioCtx = null;
 function audio() {
@@ -1065,6 +1077,7 @@ function beep(kind) {
 const baseTitle = document.title;
 let titleTimer = null;
 function flashTitle(text) {
+  if (state?.gm?.antibot) return;   // antibot-tittelen går foran alt annet
   clearInterval(titleTimer);
   let on = false;
   titleTimer = setInterval(() => { document.title = (on = !on) ? '🔔 ' + text : baseTitle; }, 1000);
@@ -1938,6 +1951,54 @@ setInterval(() => {
     fi.className = fightReady ? 'win' : 'muted'; }
 }, 1000);
 
+// ---------- antibot-vakt ----------
+// Serveren stopper ALL henting ved første tegn på antibot (se gm_sync.py). Her: rødt felt på alle sider, alarmlyd,
+// blinkende fane og skrivebordsvarsel. Bare knappen her starter appen igjen, etter at du har løst sjekken i spillet selv.
+let abRepeat = null;
+function renderAntibot(g) {
+  const el = $('antibotBar');
+  const ab = g ? g.antibot : null;
+  const stopped = g && g.connected && g.paused && g.error && !ab;
+  if (!ab) { clearInterval(abRepeat); abRepeat = null; if (document.title.startsWith('⚠')) document.title = baseTitle; }
+  if (!ab && !stopped) { el.hidden = true; put(el, ''); return; }
+  el.hidden = false;
+  el.classList.toggle('warn', !ab);
+  if (!ab) {
+    put(el, `<b>Appen har stoppet all henting fra spillet</b><p>${esc(g.error)}</p>
+      <div class="gm-btns"><button class="btn primary" type="button" data-ab="sync">Synk nå</button></div>`);
+    return;
+  }
+  const when = ab.at ? new Date(ab.at * 1000).toLocaleString('nb-NO', {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : 'før siste omstart';
+  put(el, `<b>⚠ ANTIBOT: appen har stoppet ALL henting fra spillet</b>
+    <p>Spillet ba om antibot-sjekk ${esc(when)}${ab.why ? ` (${esc(ab.why)}${ab.path ? ', ' + esc(ab.path) : ''})` : ''}.
+      Appen sender ingenting til gambinomafia.no før du starter den igjen her. Gå til spillet og løs sjekken selv, med en gang.</p>
+    <div class="gm-btns"><a class="btn" href="https://gambinomafia.no/" target="_blank" rel="noopener">Åpne spillet</a>
+      <button class="btn primary" type="button" data-ab="solved">Jeg har løst sjekken i spillet, start appen igjen</button></div>`);
+  notifyOnce('antibot-' + (ab.at || 'gammel'), 'ANTIBOT i gambinomafia.no', 'Fight club-appen har stoppet. Løs sjekken i spillet selv.', 'antibot');
+  clearInterval(titleTimer);
+  document.title = '⚠ ANTIBOT: løs sjekken i spillet';
+  // Alarmen gjentas hvert 2. minutt til du har sett det (klikket eller trykket en tast på siden)
+  if (!abRepeat && abSeen !== ab.at) abRepeat = setInterval(() => {
+    if (!state?.gm?.antibot || abSeen === state.gm.antibot.at) { clearInterval(abRepeat); abRepeat = null; return; }
+    beep('antibot');
+  }, 120000);
+}
+let abSeen = null;   // tidspunktet for antibot-stoppen du har sett (klikket eller trykket en tast på siden etterpå)
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (state?.gm?.antibot) abSeen = state.gm.antibot.at; }, {capture: true}));
+$('antibotBar').addEventListener('click', async e => {
+  const a = e.target.closest('[data-ab]')?.dataset.ab; if (!a) return;
+  try {
+    if (a === 'solved') {
+      if (!confirm('Har du løst antibot-sjekken i spillet selv?\n\nAppen starter da igjen, rolig: høyst ' +
+        (state?.gm?.quota?.max ?? 20) + ' forespørsler per 10 minutter. Spør den om antibot igjen, stopper den på nytt.')) return;
+      render((await api('/api/gm/antibot-solved', {method: 'POST', body: JSON.stringify({confirm: 'løst'})})).state);
+    } else if (a === 'sync') {
+      render((await api('/api/gm/sync', {method: 'POST', body: '{}'})).state);
+    }
+    setTimeout(gmRefresh, 3000);
+  } catch (err) { alert(err.message); }
+});
+
 // ---------- gambinomafia.no ----------
 let gmOpen = false;
 function renderGm(g) {
@@ -1965,9 +2026,10 @@ function renderGm(g) {
       <span class="muted">${g.paused ? 'stoppet' : (g.live === 'live' ? '<b class="win">LIVE</b> · ' : g.live === 'kobler til' ? 'kobler til live … · ' : '') + when + added}${g.total_remote ? ` · ${g.total_remote} kamper i spillet` : ''}</span></div>
     ${g.error ? `<p class="gm-err">${esc(g.error)}</p>` : ''}
     ${g.live_note && !g.paused ? `<p class="muted" style="margin:0;font-size:14px">${esc(g.live_note)}</p>` : ''}
+    ${g.quota ? `<p class="muted" style="margin:0;font-size:14px">Forespørsler til spillet siste 10 min: ${g.quota.used} av høyst ${g.quota.max} (minst ${g.quota.gap} s mellom hver). Live-strømmen og de ekstra sidene hentes bare mens denne siden er åpen.</p>` : ''}
     <div class="gm-btns">
-      <button class="btn primary" type="button" data-gm="sync">Synk nå</button>
-      <button class="btn" type="button" data-gm="full">Hent hele historikken</button>
+      ${g.antibot ? '<span class="loss" style="font-size:14px">Stoppet av antibot-vakten. Se det røde feltet øverst.</span>' : `<button class="btn primary" type="button" data-gm="sync">Synk nå</button>
+      <button class="btn" type="button" data-gm="full">Hent hele historikken</button>`}
       <button class="btn" type="button" data-gm="reconnect">Bytt konto / ny innlogging</button>
       <button class="btn" type="button" data-gm="disconnect">Koble fra</button>
 

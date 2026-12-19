@@ -4,7 +4,16 @@ Bare lesing: de samme to kallene som spillsiden selv gjør når den lastes
 (api/fightClub/state og api/fightClub/history). Ingen kall som endrer noe i spillet.
 Ved antibot-sperre, utløpt innlogging eller andre avvisninger stopper synken og
 venter på at brukeren kobler til på nytt.
+
+Antibot-vakt (etter at appen utløste antibot 19.12.2026 og kontoen ble bannet):
+ALLE forespørsler til spillet går gjennom _http (live-strømmen gjennom _gate). Der
+sjekkes hvert svar for antibot. Ved første tegn stopper hele appen: ingen løkke kan
+sende noe mer, stoppen lagres i databasen (gjelder også etter omstart), og siden
+varsler med rødt felt, lyd og skrivebordsvarsel. Bare brukeren kan starte igjen,
+med egen knapp etter å ha løst sjekken i spillet. Hele appen deler også én kvote:
+minst REQ_MIN_GAP sekunder mellom to forespørsler og høyst REQ_MAX_10MIN per 10 min.
 """
+import collections
 import gzip
 import html
 import json
@@ -18,18 +27,72 @@ import urllib.error
 import urllib.request
 import zlib
 
-MYPAGE_EVERY = 15  # sekunder mellom henting av «Min side» mens dashbordet er åpent (menytellere, lotto)
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
+MYPAGE_EVERY = 180      # sekunder mellom henting av «Min side» mens dashbordet er åpent (var 15 s)
+MYPAGE_MIN_GAP = 30     # aldri «Min side» tettere enn dette, heller ikke etter hendelser (var 5 s)
+SYNC_MIN_GAP = 60       # aldri Fight club-synk tettere enn dette, heller ikke etter hendelser (var 2 s)
+REQ_MIN_GAP = 10        # sekunder mellom to forespørsler til spillet, uansett hvilken del av appen som spør
+REQ_MAX_10MIN = 20      # høyst så mange forespørsler til spillet per 10 minutter for hele appen
+
 METHODS = {"KO": "KO", "SUBMISSION": "Submission", "DECISION": "Poeng"}
 KEEP_HEADERS = ("user-agent", "cookie", "x-csrf-token", "referer", "accept-language")
+ANTIBOT_MSG = ("Spillet ba om antibot-sjekk. Appen har stoppet ALL henting fra spillet. Løs sjekken i spillet selv, "
+               "og start appen igjen med knappen i det røde feltet først etterpå.")
+# Antibot-siden (HTML) som spillet viser i stedet for den siden du ba om. Vanlige sider har bare oversettelsene
+# «shell.ANTIBOT_TITLE» og «shell.ANTIBOT_COOLDOWN», så ordet alene i en HTML-side er IKKE et tegn.
+ANTIBOT_HTML = re.compile(r"__antibotLockoutActive\s*=\s*true|name=\"submitAntibot\"|class=\"antibot-v\d|"
+                          r"<h1>\s*Antibot\s*</h1>|api/antibot/")
+ANTIBOT_JSON_FIELDS = ("error", "error_msg", "errorMsg", "message", "msg", "code", "status", "type", "reason",
+                       "redirect", "redirectTo", "url", "location")
 
 
 class GmError(Exception):
     def __init__(self, msg, stop=True):
         super().__init__(msg)
         self.stop = stop
+
+
+class AntibotError(GmError):
+    """Spillet viste antibot. Hele appen er stoppet til brukeren starter den igjen."""
+    def __init__(self, msg=ANTIBOT_MSG):
+        super().__init__(msg, stop=True)
+
+
+class GmBusy(GmError):
+    """Kvoten mot spillet er brukt opp for nå: forespørselen ble ikke sendt. Prøv igjen senere."""
+    def __init__(self, msg="Appen har brukt kvoten sin mot spillet de siste 10 minuttene, venter litt."):
+        super().__init__(msg, stop=False)
+
+
+def antibot_seen(code, text, final=""):
+    """Grunnen hvis svaret fra spillet er en antibot-sjekk, ellers None. Heller én falsk alarm for mye enn én for lite."""
+    if code == 429:
+        return "HTTP 429 (for mange forespørsler)"
+    if "antibot" in (final or "").lower():
+        return "omdirigert til antibot-siden"
+    text = text or ""
+    if ANTIBOT_HTML.search(text):
+        return "antibot-siden"
+    head = text.lstrip()[:1]
+    if head in ("{", "["):
+        if "ANTIBOT" in text:
+            return "ANTIBOT i svaret"
+        try:
+            d = json.loads(text)
+        except ValueError:
+            return None
+        if isinstance(d, dict):
+            for k, v in d.items():
+                if "antibot" in str(k).lower() and v not in (None, False, 0, "", [], {}):
+                    return f"«{k}» i svaret"
+                if k in ANTIBOT_JSON_FIELDS and isinstance(v, str) and "antibot" in v.lower():
+                    return f"«{k}» i svaret nevner antibot"
+        return None
+    if head != "<" and re.search(r"antibot", text, re.I):
+        return "ANTIBOT i svaret"
+    return None
 
 
 class GmSync:
@@ -56,6 +119,12 @@ class GmSync:
         self.counters = {}
         self.game_seen = None
         self.extra_wake = threading.Event()   # vekker henting av ekstra spillersider (f.eks. når et detektivsøk er ferdig)
+        # Antibot-vakt og felles kvote: se _gate og _http
+        self._req_lock = threading.Lock()
+        self._req_times = collections.deque()
+        self._req_last = 0.0
+        self.antibot = None     # {"at", "why", "path"} når spillet har vist antibot; lagres i gm_status
+        self.stopped = None     # grunnen til at ALL henting er stoppet (antibot, utlogget o.l.), ellers None
         db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
         cols = [r[1] for r in db.execute("PRAGMA table_info(fights)")]
         if "match_id" not in cols:
@@ -68,6 +137,12 @@ class GmSync:
             ended INTEGER NOT NULL DEFAULT 0, force_stopped INTEGER NOT NULL DEFAULT 0, me TEXT,
             first_seen REAL, last_seen REAL, gone_at REAL, raw TEXT)""")
         db.commit()
+        st = self._get("gm_status", {})
+        if st.get("paused"):   # stoppet før omstart: forblir stoppet
+            self.stopped = st.get("error") or "Synken er stoppet."
+            if st.get("antibot") or "antibot" in (st.get("error") or "").lower():
+                self.antibot = st.get("antibot") or {"at": None, "why": "før omstart", "path": None}
+                self.stopped = ANTIBOT_MSG
 
     # ---------- innstillinger ----------
     def _get(self, key, default=None):
@@ -82,7 +157,9 @@ class GmSync:
         conn = self._get("gm_conn")
         st = self._get("gm_status", {})
         return {
-            "connected": bool(conn), "paused": bool(st.get("paused")), "error": st.get("error"),
+            "connected": bool(conn), "paused": bool(st.get("paused") or self.stopped), "error": st.get("error"),
+            "antibot": self.antibot,
+            "quota": {"used": len(self._req_times), "max": REQ_MAX_10MIN, "gap": REQ_MIN_GAP},
             "last_sync": st.get("last_sync"), "last_added": st.get("last_added"),
             "total_remote": st.get("total_remote"), "running": self.busy.locked(),
             "next_in": max(0, int(self.next_at - time.time())) if conn and not st.get("paused") else None,
@@ -92,9 +169,18 @@ class GmSync:
         }
 
     def _status(self, **kw):
+        if self.antibot and kw.get("antibot", self.antibot):
+            # Antibot-stoppen kan bare oppheves av brukeren (resume_after_antibot), ikke av en synk eller side som ble
+            # ferdig samtidig, og meldingen skal ikke byttes ut med en annen feil
+            if kw.get("paused") is False:
+                kw.pop("paused")
+            if "error" in kw:
+                kw["error"] = ANTIBOT_MSG
         st = self._get("gm_status", {})
         st.update(kw)
         self._set("gm_status", st)
+        if "paused" in kw:
+            self.stopped = (st.get("error") or "Synken er stoppet.") if kw["paused"] else None
 
     # ---------- tilkobling ----------
     @staticmethod
@@ -150,10 +236,17 @@ class GmSync:
 
     def disconnect(self):
         with self.lock:
-            self.db.execute("DELETE FROM settings WHERE key IN ('gm_conn','gm_status')")
+            # Antibot-stoppen blir liggende også om du kobler fra: bare knappen i det røde feltet opphever den
+            keys = ("gm_conn",) if self.antibot else ("gm_conn", "gm_status")
+            self.db.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(keys))})", keys)
             self.db.commit()
+            if not self.antibot:
+                self.stopped = None
 
     def request_sync(self, full=False):
+        if self.antibot:
+            raise ValueError("Appen er stoppet fordi spillet ba om antibot-sjekk. Løs sjekken i spillet selv, "
+                             "og bruk knappen i det røde feltet for å starte igjen.")
         with self.lock:
             if not self._get("gm_conn"):
                 raise ValueError("Ikke koblet til gambinomafia.no.")
@@ -161,6 +254,67 @@ class GmSync:
             self.db.commit()
         self.want_full = self.want_full or full
         self.wake.set()
+
+    def resume_after_antibot(self):
+        """Brukeren har løst antibot-sjekken i spillet selv og trykket på knappen: start igjen, rolig."""
+        with self.lock:
+            self.antibot = None
+            self._status(paused=False, error=None, antibot=None)
+            self.db.commit()
+        with self._req_lock:   # start med tom kvote og en pause, så det ikke kommer en bølge med en gang
+            self._req_times.clear()
+            self._req_last = time.time() + 30
+        self.last_sync_mono = time.time()
+        print("gm: startet igjen etter antibot (brukeren bekreftet at sjekken er løst)", flush=True)
+        self.bump()
+        self.wake.set()
+
+    def _stop_unknown(self, where, page):
+        """En side vi kjenner så plutselig helt annerledes ut. Slik begynte antibot 19.12.2026, så stopp heller enn å mase."""
+        if self.antibot:
+            return   # antibot-stoppen gjelder allerede
+        msg = (f"{where} så ikke ut som vanlig. Appen har stoppet all henting fra spillet for sikkerhets skyld. "
+               "Sjekk spillet selv (antibot? utlogget?), og trykk «Synk nå» når alt er i orden.")
+        print("gm: stoppet:", msg, flush=True)
+        for t in (self._mypage_timer, self._narko_timer, self._fight_timer):
+            if t:
+                t.cancel()
+        with self.lock:
+            self._status(error=msg, paused=True)
+            self.db.commit()
+        if self.snapshot_dir and page:
+            try:
+                os.makedirs(self.snapshot_dir, exist_ok=True)
+                with open(os.path.join(self.snapshot_dir, self.now().strftime("ukjent-%Y%m%d-%H%M%S.html")), "w", encoding="utf-8") as f:
+                    f.write(page)
+            except OSError:
+                pass
+        self.bump()
+
+    def _antibot(self, why, path, text=""):
+        """Spillet viste antibot: stopp ALT med en gang, lagre det (også etter omstart), og si fra på siden."""
+        first = self.antibot is None
+        self.antibot = {"at": time.time(), "why": why, "path": path}
+        self.stopped = ANTIBOT_MSG
+        for t in (self._mypage_timer, self._narko_timer, self._fight_timer):
+            if t:
+                t.cancel()
+        with self.lock:
+            self._status(error=ANTIBOT_MSG, paused=True, antibot=self.antibot)
+            self.db.commit()
+        if first:
+            print(f"gm: ANTIBOT ({why}) på {path}. ALL henting fra spillet er stoppet til brukeren starter igjen.", flush=True)
+            if self.snapshot_dir and text:
+                try:
+                    os.makedirs(self.snapshot_dir, exist_ok=True)
+                    with open(os.path.join(self.snapshot_dir, self.now().strftime("antibot-%Y%m%d-%H%M%S.html")), "w",
+                              encoding="utf-8") as f:
+                        f.write(text)
+                except OSError:
+                    pass
+        self.bump()
+        self.wake.set()
+        self.extra_wake.set()
 
     # ---------- live mot nettleseren ----------
     def bump(self):
@@ -196,7 +350,32 @@ class GmSync:
     _last_sync_ts = 0.0
 
     # ---------- HTTP mot spillet ----------
+    def _gate(self, path):
+        """Før HVER forespørsel til spillet: ingenting sendes når appen er stoppet, og alle deler én kvote."""
+        with self._req_lock:
+            if self.antibot:
+                raise AntibotError()
+            if self.stopped:
+                raise GmError(self.stopped)
+            now = time.time()
+            while self._req_times and now - self._req_times[0] > 600:
+                self._req_times.popleft()
+            if len(self._req_times) >= REQ_MAX_10MIN:
+                raise GmBusy()
+            wait = self._req_last + REQ_MIN_GAP - now
+            if wait > 0:
+                if wait > 60:
+                    raise GmBusy("Appen venter litt før neste forespørsel til spillet.")
+                time.sleep(wait * random.uniform(1.0, 1.3))
+                if self.antibot:   # stoppet mens vi ventet
+                    raise AntibotError()
+                if self.stopped:
+                    raise GmError(self.stopped)
+            self._req_last = time.time()
+            self._req_times.append(self._req_last)
+
     def _http(self, conn, method, path, body=None, accept="application/json, text/plain, */*"):
+        self._gate(path)
         h = {"User-Agent": conn["headers"]["user-agent"], "Cookie": conn["headers"]["cookie"],
              "Accept": accept, "Accept-Language": conn["headers"].get("accept-language", "nb-NO,nb;q=0.9,no;q=0.8,en;q=0.5"),
              "Accept-Encoding": "gzip, deflate", "Referer": conn["headers"]["referer"]}
@@ -215,11 +394,19 @@ class GmSync:
             raw, code, final, enc = e.read(), e.code, e.geturl(), e.headers.get("Content-Encoding", "")
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise GmError(f"Får ikke kontakt med gambinomafia.no ({e.__class__.__name__}). Prøver igjen senere.", stop=False)
-        if enc == "gzip":
-            raw = gzip.decompress(raw)
-        elif enc == "deflate":
-            raw = zlib.decompress(raw)
-        return code, raw.decode("utf-8", "replace"), final
+        try:
+            if enc == "gzip":
+                raw = gzip.decompress(raw)
+            elif enc == "deflate":
+                raw = zlib.decompress(raw)
+        except (OSError, zlib.error, EOFError):
+            raise GmError("Klarte ikke å pakke ut svaret fra spillet. Prøver igjen senere.", stop=False)
+        text = raw.decode("utf-8", "replace")
+        why = antibot_seen(code, text, final)
+        if why:
+            self._antibot(why, path, text)
+            raise AntibotError()
+        return code, text, final
 
     def _refresh_csrf(self, conn):
         code, html, _ = self._http(conn, "GET", urlsplit(conn["headers"]["referer"]).path + "?" +
@@ -237,8 +424,7 @@ class GmSync:
         if code == 419 and not retried:
             self._refresh_csrf(conn)
             return self._api(conn, name, body, True)
-        if code == 429 or "ANTIBOT" in text:
-            raise GmError("Spillet ba om antibot-sjekk. Synken er stoppet: løs sjekken i spillet, og trykk «Synk nå» etterpå.")
+        # (antibot er allerede sjekket i _http, for alle svar)
         if code in (401, 403):
             raise GmError(f"Spillet avviste forespørselen (HTTP {code}). Logg inn på nytt og lim inn en ny cURL.")
         try:
@@ -417,19 +603,24 @@ class GmSync:
             with self.lock:
                 conn = self._get("gm_conn")
                 paused = self._get("gm_status", {}).get("paused")
-            if conn and not paused:
+            if conn and not paused and not self.stopped:
                 gap = time.time() - self.last_sync_mono
-                if gap < 2:
-                    time.sleep(2 - gap)  # aldri tettere enn hvert 2. sekund
+                if gap < SYNC_MIN_GAP:
+                    # aldri tettere enn SYNC_MIN_GAP, heller ikke når strømmen sier fra om mange hendelser på rad
+                    time.sleep(SYNC_MIN_GAP - gap)
+                    if self.stopped:
+                        continue
                 self.last_sync_mono = time.time()
                 with self.busy:
                     full, self.want_full = self.want_full, False
                     try:
                         c = self.sync_once(full)
                         print("gm-synk:", json.dumps(c), flush=True)
-                        if not self._mypage_last and not self._mypage_timer:
+                        if self.watched() and not self._mypage_last and not self._mypage_timer:
                             self._mypage_soon(1, "oppstart")  # profil, achievements og nedtellinger uten å vente på live-data
                             threading.Timer(20, self._faq_check).start()
+                    except GmBusy as e:
+                        print("gm-synk venter:", e, flush=True)   # kvoten er brukt opp: prøv ved neste runde
                     except GmError as e:
                         print("gm-synk feilet:", e, flush=True)
                         with self.lock:
@@ -447,10 +638,11 @@ class GmSync:
             if active:
                 # Med live-strømmen oppe er tidsstyrt henting bare et sikkerhetsnett
                 delay = self.interval_active * 3 if self.sse_state == "live" else self.interval_active
+                # (Før antibot-banet 19.12.2026: 30 s ved klar kamp og 12 s ved klar trening. Altfor ofte.)
                 if self.watched() and self._fight_waiting():
-                    delay = min(delay, 30)  # klar for kamp: hold lobbyen fersk
+                    delay = min(delay, 120)  # klar for kamp: hold lobbyen noenlunde fersk
                 if self.watched() and self._train_waiting():
-                    delay = min(delay, 12)  # klar for trening: fang ny nedtelling raskt etter at du har trent
+                    delay = min(delay, 180)  # klar for trening: fang ny nedtelling etter at du har trent
             delay *= random.uniform(0.85, 1.25)
             self.next_at = time.time() + delay
             self.wake.wait(delay)
@@ -472,15 +664,20 @@ class GmSync:
             with self.lock:
                 conn = self._get("gm_conn")
                 paused = self._get("gm_status", {}).get("paused")
-            if not conn or paused or time.time() < self.sse_blocked_until:
+            # Live-strømmen er bare oppe mens dashbordet er åpent (før 19.12.2026: hele døgnet)
+            if not conn or paused or self.stopped or not self.watched() or time.time() < self.sse_blocked_until:
                 if self.sse_state != "sperret" or time.time() >= self.sse_blocked_until:
                     self._set_sse("av")
+                attempt = 0
                 time.sleep(3)
                 continue
             self._set_sse("kobler til")
             try:
                 ended = self._sse_stream(conn)
-                attempt = 0 if ended == "closed" else attempt + 1
+                attempt = 0 if ended in ("closed", "idle") else attempt + 1
+            except GmError as e:   # stoppet, kvoten brukt opp, eller strømmen svarte rart
+                print("gm-live:", e, flush=True)
+                attempt += 1
             except Exception as e:  # nettverk o.l.
                 print("gm-live feilet:", repr(e), flush=True)
                 attempt += 1
@@ -500,12 +697,31 @@ class GmSync:
                 self.db.commit()
         url = f"{conn['base']}/sse/LiveStream?ts={int(time.time() * 1000)}&tabId={tab}"
         req = urllib.request.Request(url, headers=h)
-        with urllib.request.urlopen(req, timeout=45) as r:  # hjerteslag kommer hvert 15. s
-            if "text/event-stream" not in r.headers.get("Content-Type", ""):
-                raise GmError("Live-strømmen svarte ikke som forventet.", stop=False)
+        self._gate("/sse/LiveStream")   # også strømmen teller i kvoten, og åpnes aldri når appen er stoppet
+        try:
+            r = urllib.request.urlopen(req, timeout=45)   # hjerteslag kommer hvert 15. s
+        except urllib.error.HTTPError as e:
+            r = e
+        with r:
+            if "text/event-stream" not in (r.headers.get("Content-Type") or ""):
+                raw = r.read(2_000_000)
+                if (r.headers.get("Content-Encoding") or "") == "gzip":
+                    try:
+                        raw = gzip.decompress(raw)
+                    except (OSError, EOFError):
+                        pass
+                text = raw.decode("utf-8", "replace")
+                code = getattr(r, "status", None) or getattr(r, "code", None)
+                why = antibot_seen(code, text, r.geturl())
+                if why:
+                    self._antibot(why, "/sse/LiveStream", text)
+                    raise AntibotError()
+                raise GmError(f"Live-strømmen svarte ikke som forventet (HTTP {code}).", stop=False)
             self._set_sse("live")
             event, data = None, []
             for raw in r:
+                if self.stopped or not self.watched():
+                    return "idle"   # appen er stoppet, eller ingen ser på dashbordet: lukk strømmen
                 line = raw.decode("utf-8", "replace").rstrip("\r\n")
                 if line.startswith("event:"):
                     event = line[6:].strip()
@@ -593,9 +809,11 @@ class GmSync:
     _mypage_last = 0.0
 
     def _mypage_soon(self, delay, reason):
+        if self.stopped:
+            return
         if self._mypage_timer:
             self._mypage_timer.cancel()
-        wait = max(delay, 5 - (time.time() - self._mypage_last))  # aldri tettere enn hvert 5. sekund
+        wait = max(delay, MYPAGE_MIN_GAP - (time.time() - self._mypage_last))  # aldri tettere enn MYPAGE_MIN_GAP
         self._mypage_timer = threading.Timer(wait, self._mypage_check, args=(reason,))
         self._mypage_timer.daemon = True
         self._mypage_timer.start()
@@ -764,16 +982,21 @@ class GmSync:
         self._mypage_last = time.time()
         with self.lock:
             conn = self._get("gm_conn")
-        if not conn:
+        if not conn or self.stopped:
             return
         try:
             code, page, _ = self._http(conn, "GET", "/?side=my_page", accept="text/html,*/*")
+        except GmBusy:
+            return
         except GmError as e:
             print("gm-minside: feilet:", e, flush=True)
             return
         items = self.parse_mypage(page)
         if items is None:
             print("gm-minside: fant ikke nedtellingene (HTTP", code, ")", flush=True)
+            if code == 200:
+                # Slik begynte det 19.12.2026: Min side var plutselig en annen side (antibot). Stopp heller enn å spørre igjen.
+                self._stop_unknown("Min side", page)
             return
         self.game["timers"] = {"fetched": time.time(), "items": items}
         self.game["killtime"] = bool(re.search(r'class="important-msg">\s*NB! DRAPSTID', page))   # spillets eget merke i drapstiden
@@ -808,17 +1031,18 @@ class GmSync:
             self.bump()
 
     # ---------- Ekstra spillersider (uten handlingsnøkkel), én om gangen, bare mens dashbordet er åpent ----------
+    # Hentes bare mens dashbordet er åpent. Tidene ble satt kraftig opp etter antibot-banet 19.12.2026 (var 5–30 min).
     EXTRA = {   # navn: (side, sekunder mellom hver henting)
-        "firma": ("firma", 600), "lotto": ("lotto", 600), "assets": ("assets", 900), "season": ("season", 1800),
-        "vote": ("vote_for_us", 900), "poker": ("poker", 1800), "bullets": ("buy_bullets", 600),
+        "firma": ("firma", 1800), "lotto": ("lotto", 1800), "assets": ("assets", 3600), "season": ("season", 3600),
+        "vote": ("vote_for_us", 3600), "poker": ("poker", 3600), "bullets": ("buy_bullets", 1800),
         # GM Hub (bare for kontoer med crew-tilgang; svarer spillet med feil, prøves det igjen om 6 timer). Bare lesing.
-        "hubtest": ("api:trelloHub/getMyCards", 300), "hubdiscuss": ("api:trelloHub/getDiscussionCards", 300),
+        "hubtest": ("api:trelloHub/getMyCards", 1800), "hubdiscuss": ("api:trelloHub/getDiscussionCards", 1800),
         # Standard detektiv: pågående søk og søkehistorikken (side 1). Hentes også rett etter at spillets strøm sier at et søk
         # er ferdig (standardDetectiveEvent). Siden leses bare: appen starter aldri søk.
-        "detective": ("detective_search", 900),
+        "detective": ("detective_search", 1800),
         # Organiser drap: dine vellykkede drap og de 10 siste i hele spillet (drap i dag). Hentes også med en gang
         # drapstallet på Min side endrer seg. Talentet «Drap+» (+1 drap per dag) leses fra talenttreet. Bare lesing.
-        "drap": ("drap", 600),
+        "drap": ("drap", 1800),
         "talent": ("apiget:talentTree/getTalentTrees", 6 * 3600),
     }
     HUB_KEYS = ("shortGmId", "name", "priority", "priorityTitle", "envLabel", "envState", "checkItemsDone", "checkItemsTotal", "commentsCount",
@@ -1137,7 +1361,7 @@ class GmSync:
         with self.lock:
             conn = self._get("gm_conn")
             paused = (self._get("gm_status") or {}).get("paused")
-        if not conn or paused:   # stoppet (antibot, utlogget o.l.): ikke hent noe
+        if not conn or paused or self.stopped:   # stoppet (antibot, utlogget o.l.): ikke hent noe
             return
         if self._extra_last is None:
             self._extra_last = {}
@@ -1151,18 +1375,22 @@ class GmSync:
             if ra and now >= ra and self._extra_last.get(n, 0) < ra:
                 o = max(o, now - ra)
             return o
-        due = sorted(((overdue(n, iv), n) for n, (side, iv) in self.EXTRA.items()
-                      if watched or n not in self._extra_last), reverse=True)
+        # Bare mens dashbordet er åpent (før 19.12.2026 også én runde ved oppstart uten at noen så på)
+        due = sorted(((overdue(n, iv), n) for n, (side, iv) in self.EXTRA.items() if watched), reverse=True)
         if not due:
             return
         over, name = due[0]
         if over < 0:
             return
+        before = self._extra_last.get(name, 0)
         self._extra_last[name] = now
         side = self.EXTRA[name][0]
         try:
             if side.startswith("apiget:"):   # lese-kall med GET (det samme spillets egen side gjør når den lastes)
                 code, page, _ = self._http(conn, "GET", "/api/" + side[7:])
+                if code == 200 and page.lstrip().startswith("<"):
+                    self._stop_unknown(name, page)   # en nettside der det skulle vært data: stopp
+                    return
                 if code != 200 or not page.lstrip().startswith("{"):
                     self._extra_last[name] = now + 6 * 3600   # ingen tilgang: prøv igjen om 6 timer
                     return
@@ -1171,11 +1399,17 @@ class GmSync:
                 if code == 419:
                     self._refresh_csrf(conn)
                     code, page, _ = self._http(conn, "POST", "/api/" + side[4:], {})
+                if code == 200 and page.lstrip().startswith("<"):
+                    self._stop_unknown(name, page)
+                    return
                 if code != 200 or not page.lstrip().startswith("{"):
                     self._extra_last[name] = now + 6 * 3600   # ingen tilgang: prøv igjen om 6 timer
                     return
             else:
                 _, page, _ = self._http(conn, "GET", "/?side=" + side, accept="text/html,*/*")
+        except GmBusy:
+            self._extra_last[name] = before   # ikke sendt: prøv igjen når det er plass i kvoten
+            return
         except GmError as e:
             print("gm-ekstra", name, "feilet:", e, flush=True)
             return
@@ -1211,8 +1445,7 @@ class GmSync:
                 self._extra_tick()
             except Exception as e:
                 print("gm-ekstra feil:", e, flush=True)
-            first_round = self._extra_last is not None and any(n not in self._extra_last for n in self.EXTRA)
-            if self.extra_wake.wait(6 if first_round else 25):   # første runde etter oppstart går raskere
+            if self.extra_wake.wait(30):
                 self.extra_wake.clear()
                 time.sleep(3)   # gi spillet et øyeblikk til å lagre det som skjedde
 
@@ -1225,7 +1458,7 @@ class GmSync:
         with self.lock:
             cur = self._get("gm_faq") or {}
             conn = self._get("gm_conn")
-        if self._faq_busy or not conn or time.time() - (cur.get("fetched") or 0) < 86400:
+        if self._faq_busy or not conn or self.stopped or time.time() - (cur.get("fetched") or 0) < 86400:
             return
         self._faq_busy = True
         try:
@@ -1243,8 +1476,7 @@ class GmSync:
                 paras = [txt(p) for p in re.findall(r"<p[^>]*>(.*?)</p>", body, re.S)]
                 text = " ".join(p for p in paras if p)
                 secs[h.group(1)] = {"title": txt(h.group(2)), "text": text[:900]}
-            time.sleep(2)
-            _, wp, _ = self._http(conn, "GET", "/?side=wanted", accept="text/html,*/*")
+            _, wp, _ = self._http(conn, "GET", "/?side=wanted", accept="text/html,*/*")   # (kvoten holder avstanden)
             wp = re.sub(r"<script.*?</script>|<style.*?</style>", "", wp, flags=re.S)
             c = wp.find("Wanted level baseres")
             if c > 0:
@@ -1266,9 +1498,11 @@ class GmSync:
     _narko_last = 0.0
 
     def _narko_soon(self, delay, reason):
+        if self.stopped or not self.watched():
+            return
         if self._narko_timer:
             self._narko_timer.cancel()
-        wait = max(delay, 5 - (time.time() - self._narko_last))  # aldri tettere enn hvert 5. sekund
+        wait = max(delay, 60 - (time.time() - self._narko_last))  # aldri tettere enn hvert minutt (var 5 s)
         self._narko_timer = threading.Timer(wait, self._narko_check, args=(reason,))
         self._narko_timer.daemon = True
         self._narko_timer.start()
@@ -1278,7 +1512,7 @@ class GmSync:
         self._narko_last = time.time()
         with self.lock:
             conn = self._get("gm_conn")
-        if not conn:
+        if not conn or self.stopped:
             return
         try:
             code, page, _ = self._http(conn, "GET", "/?side=drug_trafficking", accept="text/html,*/*")
@@ -1318,14 +1552,14 @@ class GmSync:
         self._confine_watch = True
         try:
             time.sleep(1.5)
-            while self.game.get("actionReadyMenu") is False:
+            while self.game.get("actionReadyMenu") is False and not self.stopped and self.watched():
                 info = self._read_confinement()
                 if self.game.get("actionReadyMenu") is not False:
                     break
                 self.game["confinement"] = info
                 self.bump()
-                for _ in range(120):
-                    if self.game.get("actionReadyMenu") is not False:
+                for _ in range(600):   # hvert 10. min (var hvert 2. min før 19.12.2026)
+                    if self.game.get("actionReadyMenu") is not False or self.stopped:
                         break
                     time.sleep(1)
         finally:
@@ -1395,6 +1629,9 @@ class GmSync:
         return g
 
     def _sse_event(self, event, data):
+        if "antibot" in event.lower() or re.search(r'"\w*anti_?bot\w*"\s*:\s*(?!false|null|0\b|""|\[\]|\{\})', data, re.I):
+            self._antibot(f"live-strømmen ({event})", "/sse/LiveStream", data[:5000])
+            return "stop"
         if event in ("heartbeat",) or self.sse_state != "live":
             if event not in ("authFailed", "tooManyConnections"):
                 self._set_sse("live")
@@ -1443,10 +1680,12 @@ class GmSync:
     # Spillets egen auksjonsside spør POST api/auction/getAuctions hvert 5. s. Vi spør bare når menytelleren «auction»
     # viser aktive auksjoner, eller når vi selv vet om en som ikke er ferdig, og mye sjeldnere. api/auction/addBid
     # brukes aldri: appen byr ikke. Spillet viser bare aktive auksjoner, så alt vi ser lagres i tabellen auctions.
-    AUC_EVERY = 60            # aktive auksjoner og dashbordet er åpent
-    AUC_EVERY_IDLE = 300      # aktive auksjoner, ingen åpen side
-    AUC_EVERY_END = 15        # siste 30 min av en auksjon du er med i og siden er åpen (60 s ellers)
-    AUC_EVERY_UNKNOWN = 900   # menytelleren er ikke lest ennå
+    # (Satt opp etter antibot-banet 19.12.2026: var 60 / 300 / 15 / 900 s.)
+    AUC_EVERY = 300           # aktive auksjoner og dashbordet er åpent
+    AUC_EVERY_IDLE = 1800     # aktive auksjoner, ingen åpen side
+    AUC_EVERY_END = 60        # siste 30 min av en auksjon du er med i og siden er åpen (AUC_EVERY_END_IDLE ellers)
+    AUC_EVERY_END_IDLE = 600
+    AUC_EVERY_UNKNOWN = 1800  # menytelleren er ikke lest ennå
     AUC_TAX = 0.15            # «Staten krever 15% skatt av vinnerbudet»
     _auc_last = 0.0
     _auc_backoff = 0.0
@@ -1484,7 +1723,7 @@ class GmSync:
         with self.lock:
             open_ = self.db.execute("SELECT end_at, " + self._AUC_MINE + " FROM auctions WHERE gone_at IS NULL AND ended=0").fetchall()
         if cnt is not None and cnt != self._auc_cnt:
-            return max(0, 10 - since)   # telleren endret seg: ny auksjon, eller en er ferdig
+            return max(0, 60 - since)   # telleren endret seg: ny auksjon, eller en er ferdig
         if not cnt and not open_:
             return None if cnt == 0 else max(0, self.AUC_EVERY_UNKNOWN - since)
         watched = self.watched()
@@ -1493,10 +1732,10 @@ class GmSync:
             if not end_at:
                 continue
             if mine and end_at - now < 1800:
-                iv = min(iv, self.AUC_EVERY_END if watched else 60)
+                iv = min(iv, self.AUC_EVERY_END if watched else self.AUC_EVERY_END_IDLE)
             if self._auc_last < end_at + 3 <= now:
                 iv = 0   # rett etter slutt: hent sluttresultatet
-        return max(0, iv - since, 10 - since)
+        return max(0, iv - since, 60 - since)
 
     def _auction_loop(self):
         time.sleep(40)   # la Fight club, Min side og de andre sidene gå først etter oppstart
@@ -1509,7 +1748,7 @@ class GmSync:
                 with self.lock:
                     conn = self._get("gm_conn")
                     paused = (self._get("gm_status") or {}).get("paused")
-                wait = None if not conn or paused else self._auction_wait()
+                wait = None if not conn or paused or self.stopped else self._auction_wait()
                 if wait is not None and wait <= 0:
                     self._auction_fetch(conn)
             except Exception as e:   # uventet format o.l.: vent 10 min i stedet for å mase
@@ -1518,6 +1757,7 @@ class GmSync:
             time.sleep(5)
 
     def _auction_fetch(self, conn):
+        prev_last = self._auc_last
         self._auc_last = time.time()
         self._auc_cnt = self.counters.get("auction")
         try:
@@ -1525,17 +1765,17 @@ class GmSync:
             if code == 419:
                 self._refresh_csrf(conn)
                 code, text, _ = self._http(conn, "POST", "/api/auction/getAuctions", {})
+        except GmBusy:
+            self._auc_last = prev_last   # ikke sendt: prøv igjen når det er plass i kvoten
+            self._auc_backoff = time.time() + 60
+            return
         except GmError as e:
             print("gm-auksjon: feilet:", e, flush=True)
-            self._auc_backoff = time.time() + 120
+            self._auc_backoff = time.time() + 600
             return
-        if code == 429 or "ANTIBOT" in text:
-            msg = "Spillet ba om antibot-sjekk. Synken er stoppet: løs sjekken i spillet, og trykk «Synk nå» etterpå."
-            print("gm-auksjon:", msg, flush=True)
-            with self.lock:
-                self._status(error=msg, paused=True)
-                self.db.commit()
-            self.bump()
+        # (antibot er allerede sjekket i _http)
+        if code == 200 and text.lstrip().startswith("<"):
+            self._stop_unknown("Auksjoner", text)   # en nettside der det skulle vært data: stopp
             return
         try:
             data = json.loads(text)
