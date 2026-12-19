@@ -44,8 +44,17 @@ Appen kjører på homeserv i `~/fightclub` (container `fightclub`, `http://192.1
 
 Etter en commit på `main`, fra `~/Prosjekter/fightclub` på PC-en:
 1. `git push homeserv main`, og `git push origin main` for GitHub.
-2. `ssh homeserv 'cd ~/fightclub && docker compose up -d --build'`. Merk: `up` (og `fc-oppdater`) STARTER appen. Appen er stoppet siden antibot-banet 19.12.2026; start den bare når brukeren ber om det. For å bare bygge: `docker compose build`.
+2. `ssh homeserv 'cd ~/fightclub && docker compose up -d --build'`. Merk: `up -d` (og `fc-oppdater`) STARTER appen. Appen er stoppet siden antibot-banet 19.12.2026; start den bare når brukeren ber om det.
 3. Sjekk loggen med `ssh homeserv 'docker logs --since 2m fightclub'`, og at siden svarer. Containeren bruker noen sekunder på å starte.
+
+Bygge ny kode UTEN å starte appen (slik den ble lagt ut 19.12.2026):
+```
+ssh homeserv 'cd ~/fightclub && docker compose build && docker compose up --no-start --force-recreate'
+```
+- `build` alene er ikke nok: den lager bare et nytt bilde, og den gamle containeren med den gamle koden blir stående. En senere `docker compose start` ville da startet den gamle koden.
+- `up --no-start --force-recreate` lager containeren på nytt fra det nye bildet uten å starte den (status «Created»). En container som aldri har startet, starter heller ikke av seg selv når serveren starter på nytt (`restart: unless-stopped` gjelder først etter første start).
+- Loggen (`docker logs`) følger containeren og forsvinner når den lages på nytt. Ta vare på den først hvis den trengs: `docker logs -t fightclub > ~/fightclub-logg-<dato>.txt`. Loggen fra antibot-kvelden ligger i `~/fightclub-logg-antibot-20261219.txt` på serveren.
+- Sjekk: `docker ps -a --filter name=^fightclub$` skal vise «Created». Start senere med `docker compose start`, som da starter den nye koden.
 
 - `data/` (kampene, auksjonene, innloggingen til spillet og `sider/`) er utenfor git og eies av root, fordi containeren skriver der. Ta kopi av databasen før endringer i tabeller: `ssh homeserv 'docker exec fightclub python3 -c "import sqlite3; sqlite3.connect(\"/data/fightclub.db\").backup(sqlite3.connect(\"/data/kopi.db\"))"'`.
 - En push blir avvist hvis noen har endret filer direkte på serveren. Sjekk `git status` i `~/fightclub`, og gjør endringen på PC-en i stedet.
