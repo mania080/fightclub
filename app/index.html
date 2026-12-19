@@ -63,8 +63,10 @@
   .topbar { display: flex; align-items: center; gap: 14px; margin: -10px 0 18px; font-size: 14px; }
   .topbar .brand { font: 600 18px/1 var(--cond); letter-spacing: .02em; }
   .topbar #liveTxt { margin-left: auto; }
+  .topbar #liveBtn { padding: 4px 10px; font-size: 13px; }
+  .topbar #liveBtn[hidden] { display: none; }
   .navbtn { text-decoration: none; }
-  body.view-settings main > :not(.topbar):not(#settings):not(.log) { display: none !important; }
+  body.view-settings main > :not(.topbar):not(#settings):not(.log):not(#antibotBar) { display: none !important; }
   body.view-settings #navBtn { display: none; }
   .settings[hidden] { display: none; }
   .ch h2.big { font-size: 32px; }
@@ -114,7 +116,7 @@
   .glist .p { font-size: 14px; color: var(--dim); text-align: right; }
   .tag { font: 600 11px/1 var(--body); padding: 3px 6px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; background: rgba(88,181,120,.18); color: var(--win); }
   .tag { white-space: nowrap; display: inline-block; }
-  @media (max-width: 520px) { .topbar #liveTxt { display: none; } .topbar .gmenu { margin-left: auto; } }
+  @media (max-width: 520px) { .topbar #liveTxt { display: none; } .topbar #liveBtn { margin-left: auto; } .topbar .gmenu { margin-left: auto; } }
   .tag.r { background: rgba(214,170,74,.18); color: var(--gold); }
   .chart { position: relative; height: 230px; }
   .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -370,6 +372,7 @@
   <nav class="topbar">
     <span class="brand">Gambino Mafia <span class="muted" id="who"></span></span>
     <span class="muted" id="liveTxt"></span>
+    <button class="btn" id="liveBtn" type="button" hidden></button>
     <button class="btn" id="editBtn" type="button" title="Velg hva som vises rett på siden">Tilpass</button>
     <a class="btn navbtn" id="navBtn" href="#innstillinger">Innstillinger</a>
   </nav>
@@ -529,7 +532,9 @@ function render(s) {
   renderAntibot(g);
   put($('liveTxt'), !g || !g.connected ? 'ikke koblet til spillet' : g.antibot ? '<b class="loss">⚠ ANTIBOT – alt stoppet</b>'
     : g.paused ? '<span class="loss">all henting stoppet</span>'
+    : g.live_off ? 'live av'
     : g.live === 'live' ? '<b class="win">● LIVE</b> fra gambinomafia.no' : 'kobler til spillet …');
+  renderLiveBtn(g);
 
   // siste kamper
   renderRecent();
@@ -1997,6 +2002,31 @@ $('antibotBar').addEventListener('click', async e => {
     }
     setTimeout(gmRefresh, 3000);
   } catch (err) { alert(err.message); }
+});
+
+// ---------- knappen for spillets live-strøm ----------
+// Bare live-strømmen (/sse/LiveStream) slås av og på. Fight club, auksjoner og de andre sidene hentes som før,
+// og Fight club ikke oftere enn med live på. Valget lagres på serveren og huskes etter omstart.
+function renderLiveBtn(g) {
+  const b = $('liveBtn');
+  b.hidden = !g || !g.connected;
+  if (b.hidden) return;
+  const blocked = g.antibot || g.paused;
+  b.textContent = g.live_off ? 'Start live' : 'Stopp live';
+  b.classList.toggle('primary', !!g.live_off && !blocked);
+  b.disabled = !!g.live_off && !!blocked;
+  b.title = g.live_off
+    ? (blocked ? 'Appen er stoppet (se feltet øverst). Live kan slås på igjen når den går som vanlig.'
+      : 'Koble til spillets live-strøm igjen (nye kamper, penger, nedtellinger med en gang).')
+    : 'Koble fra spillets live-strøm. Fight club, auksjoner og de andre sidene hentes fortsatt, bare sjeldnere oppdatert.';
+}
+$('liveBtn').addEventListener('click', async () => {
+  const g = state?.gm; if (!g) return;
+  const b = $('liveBtn'); b.disabled = true;
+  try {
+    render((await api('/api/gm/live', {method: 'POST', body: JSON.stringify({on: !!g.live_off})})).state);
+    setTimeout(gmRefresh, 2500);
+  } catch (err) { alert(err.message); renderLiveBtn(state?.gm); }
 });
 
 // ---------- gambinomafia.no ----------

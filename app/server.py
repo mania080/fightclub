@@ -273,6 +273,14 @@ class Handler(BaseHTTPRequestHandler):
                 gm.resume_after_antibot()
                 with lock:
                     return self._send(200, {"ok": True, "state": stats()})
+            if self.path == "/api/gm/live":
+                # Knappen «Start live»/«Stopp live» i toppstripen: bare spillets live-strøm, resten av appen går som før
+                f = json.loads(self._body() or b"{}")
+                if not isinstance(f.get("on"), bool):
+                    raise ValueError("Mangler on: true/false.")
+                gm.set_live(f["on"])
+                with lock:
+                    return self._send(200, {"ok": True, "state": stats()})
             self._send(404, {"error": "Finnes ikke"})
         except ValueError as e:
             self._send(400, {"error": str(e)})

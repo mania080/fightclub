@@ -21,6 +21,7 @@ import os
 import random
 import re
 import shlex
+import socket
 import threading
 import time
 import urllib.error
@@ -125,6 +126,7 @@ class GmSync:
         self._req_last = 0.0
         self.antibot = None     # {"at", "why", "path"} når spillet har vist antibot; lagres i gm_status
         self.stopped = None     # grunnen til at ALL henting er stoppet (antibot, utlogget o.l.), ellers None
+        self._sse_resp = None   # åpen live-strøm, så knappen kan lukke den med en gang
         db.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
         cols = [r[1] for r in db.execute("PRAGMA table_info(fights)")]
         if "match_id" not in cols:
@@ -137,12 +139,17 @@ class GmSync:
             ended INTEGER NOT NULL DEFAULT 0, force_stopped INTEGER NOT NULL DEFAULT 0, me TEXT,
             first_seen REAL, last_seen REAL, gone_at REAL, raw TEXT)""")
         db.commit()
+        self.live_off = bool(self._get("gm_live_off"))   # live-strømmen slått av med knappen (huskes etter omstart)
         st = self._get("gm_status", {})
         if st.get("paused"):   # stoppet før omstart: forblir stoppet
             self.stopped = st.get("error") or "Synken er stoppet."
             if st.get("antibot") or "antibot" in (st.get("error") or "").lower():
-                self.antibot = st.get("antibot") or {"at": None, "why": "før omstart", "path": None}
+                self.antibot = st.get("antibot") or {"at": None, "why": "oppdaget av den gamle versjonen av appen", "path": None}
                 self.stopped = ANTIBOT_MSG
+                if st.get("error") != ANTIBOT_MSG or not st.get("antibot"):
+                    # Stopp fra før vakten (gammel tekst: «trykk Synk nå»): lagre den med dagens melding, som peker på knappen
+                    self._status(error=ANTIBOT_MSG, paused=True, antibot=self.antibot)
+                    db.commit()
 
     # ---------- innstillinger ----------
     def _get(self, key, default=None):
@@ -158,7 +165,7 @@ class GmSync:
         st = self._get("gm_status", {})
         return {
             "connected": bool(conn), "paused": bool(st.get("paused") or self.stopped), "error": st.get("error"),
-            "antibot": self.antibot,
+            "antibot": self.antibot, "live_off": self.live_off,
             "quota": {"used": len(self._req_times), "max": REQ_MAX_10MIN, "gap": REQ_MIN_GAP},
             "last_sync": st.get("last_sync"), "last_added": st.get("last_added"),
             "total_remote": st.get("total_remote"), "running": self.busy.locked(),
@@ -254,6 +261,27 @@ class GmSync:
             self.db.commit()
         self.want_full = self.want_full or full
         self.wake.set()
+
+    def set_live(self, on):
+        """Knappen «Start live»/«Stopp live»: spillets live-strøm av eller på. Huskes etter omstart."""
+        with self.lock:
+            self._set("gm_live_off", not on)
+            self.db.commit()
+        self.live_off = not on
+        print("gm-live:", "slått på" if on else "slått av", "med knappen", flush=True)
+        if not on:
+            self._sse_close()
+        self.bump()
+
+    def _sse_close(self):
+        """Lukk en åpen live-strøm med en gang (ellers først ved neste hjerteslag, opptil 15 s)."""
+        r = self._sse_resp
+        if r is None:
+            return
+        try:
+            r.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
 
     def resume_after_antibot(self):
         """Brukeren har løst antibot-sjekken i spillet selv og trykket på knappen: start igjen, rolig."""
@@ -637,7 +665,7 @@ class GmSync:
             delay = self.interval_idle
             if active:
                 # Med live-strømmen oppe er tidsstyrt henting bare et sikkerhetsnett
-                delay = self.interval_active * 3 if self.sse_state == "live" else self.interval_active
+                delay = self.interval_active * 3 if self.sse_state == "live" or self.live_off else self.interval_active
                 # (Før antibot-banet 19.12.2026: 30 s ved klar kamp og 12 s ved klar trening. Altfor ofte.)
                 if self.watched() and self._fight_waiting():
                     delay = min(delay, 120)  # klar for kamp: hold lobbyen noenlunde fersk
@@ -665,7 +693,8 @@ class GmSync:
                 conn = self._get("gm_conn")
                 paused = self._get("gm_status", {}).get("paused")
             # Live-strømmen er bare oppe mens dashbordet er åpent (før 19.12.2026: hele døgnet)
-            if not conn or paused or self.stopped or not self.watched() or time.time() < self.sse_blocked_until:
+            if (not conn or paused or self.stopped or self.live_off or not self.watched()
+                    or time.time() < self.sse_blocked_until):
                 if self.sse_state != "sperret" or time.time() >= self.sse_blocked_until:
                     self._set_sse("av")
                 attempt = 0
@@ -679,8 +708,9 @@ class GmSync:
                 print("gm-live:", e, flush=True)
                 attempt += 1
             except Exception as e:  # nettverk o.l.
-                print("gm-live feilet:", repr(e), flush=True)
-                attempt += 1
+                if not self.live_off:   # (lukket med knappen er ikke en feil)
+                    print("gm-live feilet:", repr(e), flush=True)
+                    attempt += 1
             if self.sse_state not in ("sperret",):
                 self._set_sse("av")
             time.sleep(min(60, 2 * (2 ** min(attempt, 5))) * random.uniform(0.8, 1.2))
@@ -703,6 +733,8 @@ class GmSync:
         except urllib.error.HTTPError as e:
             r = e
         with r:
+            if self.live_off:   # slått av mens vi koblet til
+                return "idle"
             if "text/event-stream" not in (r.headers.get("Content-Type") or ""):
                 raw = r.read(2_000_000)
                 if (r.headers.get("Content-Encoding") or "") == "gzip":
@@ -718,20 +750,28 @@ class GmSync:
                     raise AntibotError()
                 raise GmError(f"Live-strømmen svarte ikke som forventet (HTTP {code}).", stop=False)
             self._set_sse("live")
-            event, data = None, []
-            for raw in r:
-                if self.stopped or not self.watched():
-                    return "idle"   # appen er stoppet, eller ingen ser på dashbordet: lukk strømmen
-                line = raw.decode("utf-8", "replace").rstrip("\r\n")
-                if line.startswith("event:"):
-                    event = line[6:].strip()
-                elif line.startswith("data:"):
-                    data.append(line[5:].strip())
-                elif line == "":
-                    if event:
-                        if self._sse_event(event, "\n".join(data)) == "stop":
-                            return "stopped"
-                    event, data = None, []
+            self._sse_resp = r
+            try:
+                return self._sse_read(r)
+            finally:
+                self._sse_resp = None
+
+    def _sse_read(self, r):
+        """Les hendelsene fra en åpen live-strøm til den lukkes."""
+        event, data = None, []
+        for raw in r:
+            if self.stopped or self.live_off or not self.watched():
+                return "idle"   # appen er stoppet, live er slått av, eller ingen ser på dashbordet: lukk strømmen
+            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+            if line.startswith("event:"):
+                event = line[6:].strip()
+            elif line.startswith("data:"):
+                data.append(line[5:].strip())
+            elif line == "":
+                if event:
+                    if self._sse_event(event, "\n".join(data)) == "stop":
+                        return "stopped"
+                event, data = None, []
         return "closed"
 
     GAME_KEYS = ("actionReadyMenu", "health", "cashHand", "cashBank", "cashStatus", "actionReady", "companyPayout", "pokerResult",
