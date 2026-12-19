@@ -1184,6 +1184,32 @@ function money(v) {
 }
 const ago = t => { if (!t) return ''; const m = Math.floor((Date.now() / 1000 - t) / 60);
   return m < 1 ? 'nå' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} t ${m % 60} min`; };
+// Drap i dag og hvor mange du kan drepe til. Drapssiden gir dine drap og de 10 siste i spillet (botter teller ikke),
+// talenttreet sier om du har «Drap+», og reglene (3 per dag, 4 med talent, 10 totalt, 20:30–21:30) leses fra spillets FAQ.
+function killInfo(g) {
+  const dr = g && g.extra && g.extra.drap;
+  if (!dr) return null;
+  const faq = (g.faq && g.faq.organizeKill && g.faq.organizeKill.text) || '';
+  const num = (re, d) => { const m = faq.match(re); return m ? Number(m[1]) : d; };
+  const base = num(/maks drepe (\d+)/, 3), withTalent = num(/kan økes til (\d+)/, base + 1), allMax = num(/totalt sett på (\d+)/, 10);
+  const win = faq.match(/(\d\d:\d\d)\s*-\s*(\d\d:\d\d)/);
+  const tal = g.extra.talent, limit = tal && tal.kill_extra ? withTalent : base;
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const t0 = d0.getTime() / 1000;
+  const mine = (dr.mine || []).filter(k => !k.bot && k.at >= t0), all = (dr.latest || []).filter(k => !k.bot && k.at >= t0).length;
+  return {mine, limit, all, allMax, left: Math.max(0, Math.min(limit - mine.length, allMax - all)), win: win ? [win[1], win[2]] : null,
+    talent: tal ? !!tal.kill_extra : null, total: g.profile && g.profile.info ? g.profile.info['Drap'] : null, killtime: !!g.killtime};
+}
+function killChip(g) {
+  const k = killInfo(g);
+  if (!k) return '';
+  const full = k.left === 0, byGame = full && k.mine.length < k.limit;
+  const cls = full ? 'gact wait' : k.killtime ? 'gact on' : 'gact';
+  const when = k.killtime ? `drapstid til ${k.win ? k.win[1] : '…'}` : k.win ? `drapstid ${k.win[0]}–${k.win[1]}` : '';
+  const tip = [`${k.mine.length} av ${k.limit} drap i dag${k.talent ? ' (med talentet Drap+)' : ''}${k.mine.length ? ': ' + k.mine.map(x => x.name).join(', ') : ''}`,
+    `Hele spillet: ${k.all} av ${k.allMax} drap i dag`, k.total != null ? `${k.total} drap totalt` : '', 'Bot-drap (Kill The Bot) er ikke regnet med.'].filter(Boolean).join('\n');
+  return hk('Drap', `<span class="${cls}" title="${esc(tip)}">Drap<b>${full ? (byGame ? 'spillet er fullt' : 'ferdig i dag') : k.left + ' igjen'}</b><small>${k.mine.length} av ${k.limit} i dag${k.total != null ? ' · ' + esc(k.total) + ' totalt' : ''}${when ? ' · ' + when : ''}</small></span>`);
+}
 function renderGame(g) {
   gameG = g || null;
   renderExtra(g);
@@ -1199,7 +1225,7 @@ function renderGame(g) {
   const r = g.actionReady || {}, since = g.since || {};
   const confined = g.actionReadyMenu === false || jailedByTimers();
   const tm = g.timers && g.timers.items ? g.timers : null;
-  const acts = fcChips(confined) + (tm ? timerChips(tm, r, confined) : ACTS.filter(([k]) => k in r).map(([k, label]) => {
+  const acts = fcChips(confined) + killChip(g) + (tm ? timerChips(tm, r, confined) : ACTS.filter(([k]) => k in r).map(([k, label]) => {
     const on = !!r[k] && !confined, t = since[k];
     if (confined) return `<span class="gact wait" title="Sperret inne">${label}<b class="muted">sperret</b></span>`;
     return `<span class="gact ${on ? 'on' : 'wait'}" title="${t ? (on ? 'Klar i ' : 'Ikke klar i ') + ago(t) : ''}">${label}<b>${on ? 'Klar!' : '–'}</b>${on && t ? `<small>${ago(t)}</small>` : ''}</span>`;
@@ -1774,7 +1800,7 @@ function renderSettingsView() {
   const g = gameG, tm = g && g.timers && g.timers.items ? g.timers : null;
   const names = tm ? tm.items.map(it => chipKey(it.label)).filter(k => !/^FC /i.test(k))
     : ['Kriminalitet', 'Utpressing', 'Biltyveri', 'Ran spiller', 'Fengsel', 'Reise', 'Lotto', 'Sykehus', 'Daglig oppdrag'];
-  const chipNames = ['FC kamp', 'FC trening', 'Utfordret', ...names];
+  const chipNames = ['FC kamp', 'FC trening', 'Utfordret', 'Drap', ...names];
   const box = (k, label) => `<label><input type="checkbox" data-show="${esc(k)}" ${shown(k) ? 'checked' : ''}> ${esc(label)}</label>`;
   put($('setView'), `<div><p>Deler av siden</p>${SECTIONS.map(([k, l]) => box('sec:' + k, l)).join('')}</div>
     <div><p>Tall i «Akkurat nå»</p>${GSTATS.map(([k, l]) => box(k, l)).join('')}</div>

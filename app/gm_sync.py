@@ -776,6 +776,7 @@ class GmSync:
             print("gm-minside: fant ikke nedtellingene (HTTP", code, ")", flush=True)
             return
         self.game["timers"] = {"fetched": time.time(), "items": items}
+        self.game["killtime"] = bool(re.search(r'class="important-msg">\s*NB! DRAPSTID', page))   # spillets eget merke i drapstiden
         self._page_counters(page)
         try:
             prof = self.parse_profile(page)
@@ -787,6 +788,9 @@ class GmSync:
             new_sig = [(n.get("cat"), n.get("title")) for n in (prof.get("side") or {}).get("notices") or []]
             if old_sig and new_sig != old_sig:   # GM Hub-boksene endret seg: hent sakene på nytt
                 self.extra_refresh("hubtest"); self.extra_refresh("hubdiscuss")
+            old_k = ((self.game.get("profile") or {}).get("info") or {}).get("Drap")
+            if old_k is not None and (prof.get("info") or {}).get("Drap") != old_k:   # du har drept noen: hent drapssiden nå
+                self.extra_refresh("drap", now=True)
             self.game["profile"] = {**prof, "fetched": time.time()}
         threading.Thread(target=self._faq_check, daemon=True).start()  # gjør bare noe én gang i døgnet
         if reason != "jevnlig":
@@ -812,6 +816,10 @@ class GmSync:
         # Standard detektiv: pågående søk og søkehistorikken (side 1). Hentes også rett etter at spillets strøm sier at et søk
         # er ferdig (standardDetectiveEvent). Siden leses bare: appen starter aldri søk.
         "detective": ("detective_search", 900),
+        # Organiser drap: dine vellykkede drap og de 10 siste i hele spillet (drap i dag). Hentes også med en gang
+        # drapstallet på Min side endrer seg. Talentet «Drap+» (+1 drap per dag) leses fra talenttreet. Bare lesing.
+        "drap": ("drap", 600),
+        "talent": ("apiget:talentTree/getTalentTrees", 6 * 3600),
     }
     HUB_KEYS = ("shortGmId", "name", "priority", "priorityTitle", "envLabel", "envState", "checkItemsDone", "checkItemsTotal", "commentsCount",
                 "unreadCommentCount", "unreadMentionCount", "testWaitDays", "listName", "isBacklog", "votes", "epicShortGmId", "epicName",
@@ -856,6 +864,18 @@ class GmSync:
             return {"cards": cards}
         if name == "detective":
             return self._parse_detective(page)
+        if name == "drap":
+            return self._parse_drap(page)
+        if name == "talent":
+            d = json.loads(page)
+            if d.get("error") or not isinstance(d.get("talentTrees"), dict):
+                return None
+            nodes = []
+            for t in d["talentTrees"].values():
+                n = (t or {}).get("nodes") or {}
+                nodes += list(n.values()) if isinstance(n, dict) else list(n)
+            ke = next((x for x in nodes if isinstance(x, dict) and x.get("id") == "MURDER_KILL_EXTRA"), None)
+            return {"kill_extra": bool(ke and ke.get("activated")), "points": d.get("talentPoints")}
         L = self._lines(page)
         val = lambda key: next((L[i + 1] for i, l in enumerate(L[:-1]) if l == key), None)
         pre = lambda key: next((l[len(key):].strip() for l in L if l.startswith(key)), None)
@@ -1087,6 +1107,31 @@ class GmSync:
                 "detectives": num(r"Du har <b>(\d+) aktive detektiver"),
                 "chance_info": num(r"sjanse for informasjonssøk:</b>\s*(\d+)\s*%"), "chance_city": num(r"sjanse for bysøk:</b>\s*(\d+)\s*%")}
 
+    # ---------- Organiser drap (?side=drap), bare lesing ----------
+    def _parse_drap(self, page):
+        c = page.find('<div class="content">')
+        q = page[c:] if c >= 0 else page
+        if "last-kill-table" not in q and "Utfør drap" not in q:
+            return None   # en annen side (f.eks. sperret inne): behold forrige
+        now = time.time()
+
+        def table(title):
+            m = re.search(r"<th[^>]*>\s*" + title + r"\s*</th>", q)
+            if not m:
+                return []
+            out = []
+            for r in re.findall(r'<tr class="sebra">(.*?)</tr>', q[m.end():q.find("</table>", m.end())], re.S):
+                u = re.search(r'<a class="([^"]*)" href="\?side=user&(?:amp;)?id=(\d+)"[^>]*>([^<]+)</a>', r)
+                tds = re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)
+                if not u or not tds:
+                    continue
+                ago = self._dur(re.sub(r"<[^>]+>", " ", tds[-1]))
+                # Bottene (Kill The Bot: Mario Cassarino, Imani Ashgar …) har egen navnefarge S20 og teller ikke som spillerdrap
+                out.append({"name": html.unescape(u.group(3)).strip(), "id": int(u.group(2)), "bot": u.group(1) == "S20",
+                            "at": now - ago if ago is not None else None})
+            return out
+        return {"mine": table("Dine vellykkede drap"), "latest": table("10 siste drap")}
+
     def _extra_tick(self):
         """Kalles jevnlig: henter den siden som har ventet lengst over sin tid (maks én side per gang)."""
         with self.lock:
@@ -1116,7 +1161,12 @@ class GmSync:
         self._extra_last[name] = now
         side = self.EXTRA[name][0]
         try:
-            if side.startswith("api:"):
+            if side.startswith("apiget:"):   # lese-kall med GET (det samme spillets egen side gjør når den lastes)
+                code, page, _ = self._http(conn, "GET", "/api/" + side[7:])
+                if code != 200 or not page.lstrip().startswith("{"):
+                    self._extra_last[name] = now + 6 * 3600   # ingen tilgang: prøv igjen om 6 timer
+                    return
+            elif side.startswith("api:"):
                 code, page, _ = self._http(conn, "POST", "/api/" + side[4:], {})
                 if code == 419:
                     self._refresh_csrf(conn)
