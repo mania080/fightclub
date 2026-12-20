@@ -5,7 +5,7 @@ Bare lesing: de samme to kallene som spillsiden selv gjør når den lastes
 Ved antibot-sperre, utløpt innlogging eller andre avvisninger stopper synken og
 venter på at brukeren kobler til på nytt.
 
-Antibot-vakt (etter at appen utløste antibot 19.12.2026 og kontoen ble bannet):
+Antibot-vakt (lagt til 19.12.2026):
 ALLE forespørsler til spillet går gjennom _http (live-strømmen gjennom _gate). Der
 sjekkes hvert svar for antibot. Ved første tegn stopper hele appen: ingen løkke kan
 sende noe mer, stoppen lagres i databasen (gjelder også etter omstart), og siden
@@ -298,7 +298,7 @@ class GmSync:
         self.wake.set()
 
     def _stop_unknown(self, where, page):
-        """En side vi kjenner så plutselig helt annerledes ut. Slik begynte antibot 19.12.2026, så stopp heller enn å mase."""
+        """En side vi kjenner ser plutselig helt annerledes ut. Det kan være antibot, så stopp heller enn å mase."""
         if self.antibot:
             return   # antibot-stoppen gjelder allerede
         msg = (f"{where} så ikke ut som vanlig. Appen har stoppet all henting fra spillet for sikkerhets skyld. "
@@ -667,7 +667,7 @@ class GmSync:
             if active:
                 # Med live-strømmen oppe er tidsstyrt henting bare et sikkerhetsnett
                 delay = self.interval_active * 3 if self.sse_state == "live" or self.live_off else self.interval_active
-                # (Før antibot-banet 19.12.2026: 30 s ved klar kamp og 12 s ved klar trening. Altfor ofte.)
+                # (Før 19.12.2026: 30 s ved klar kamp og 12 s ved klar trening. Altfor ofte.)
                 if self.watched() and self._fight_waiting():
                     delay = min(delay, 120)  # klar for kamp: hold lobbyen noenlunde fersk
                 if self.watched() and self._train_waiting():
@@ -722,7 +722,7 @@ class GmSync:
              "Accept-Language": conn["headers"].get("accept-language", "nb-NO,nb;q=0.9")}
         tab = self._get("gm_tab")
         if not tab:
-            tab = "homeserv-" + "".join(random.choice("abcdef0123456789") for _ in range(8))
+            tab = "fightclub-" + "".join(random.choice("abcdef0123456789") for _ in range(8))
             with self.lock:
                 self._set("gm_tab", tab)
                 self.db.commit()
@@ -1036,7 +1036,7 @@ class GmSync:
         if items is None:
             print("gm-minside: fant ikke nedtellingene (HTTP", code, ")", flush=True)
             if code == 200:
-                # Slik begynte det 19.12.2026: Min side var plutselig en annen side (antibot). Stopp heller enn å spørre igjen.
+                # Min side er plutselig en annen side (kanskje antibot). Stopp heller enn å spørre igjen.
                 self._stop_unknown("Min side", page)
             return
         self.game["timers"] = {"fetched": time.time(), "items": items}
@@ -1072,7 +1072,7 @@ class GmSync:
             self.bump()
 
     # ---------- Ekstra spillersider (uten handlingsnøkkel), én om gangen, bare mens dashbordet er åpent ----------
-    # Hentes bare mens dashbordet er åpent. Tidene ble satt kraftig opp etter antibot-banet 19.12.2026 (var 5–30 min).
+    # Hentes bare mens dashbordet er åpent. Tidene ble satt kraftig opp 19.12.2026 (var 5–30 min).
     EXTRA = {   # navn: (side, sekunder mellom hver henting)
         "firma": ("firma", 1800), "lotto": ("lotto", 1800), "assets": ("assets", 3600), "season": ("season", 3600),
         "vote": ("vote_for_us", 3600), "poker": ("poker", 3600), "bullets": ("buy_bullets", 1800),
@@ -1721,7 +1721,7 @@ class GmSync:
     # Spillets egen auksjonsside spør POST api/auction/getAuctions hvert 5. s. Vi spør bare når menytelleren «auction»
     # viser aktive auksjoner, eller når vi selv vet om en som ikke er ferdig, og mye sjeldnere. api/auction/addBid
     # brukes aldri: appen byr ikke. Spillet viser bare aktive auksjoner, så alt vi ser lagres i tabellen auctions.
-    # (Satt opp etter antibot-banet 19.12.2026: var 60 / 300 / 15 / 900 s.)
+    # (Satt opp 19.12.2026: var 60 / 300 / 15 / 900 s.)
     AUC_EVERY = 300           # aktive auksjoner og dashbordet er åpent
     AUC_EVERY_IDLE = 1800     # aktive auksjoner, ingen åpen side
     AUC_EVERY_END = 60        # siste 30 min av en auksjon du er med i og siden er åpen (AUC_EVERY_END_IDLE ellers)

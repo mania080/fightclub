@@ -1,0 +1,4 @@
+# Ikke med i den offentlige utgaven (git archive): private notater og egne kamper
+CLAUDE.md export-ignore
+app/seed.csv export-ignore
+.gitattributes export-ignore

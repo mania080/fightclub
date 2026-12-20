@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from PIL import Image, ImageChops, ImageOps
 
-PLAYER = os.environ.get("FC_PLAYER", "HellFire123")
+PLAYER = os.environ.get("FC_PLAYER", "")   # settes til kontoen som er koblet til (server.py)
 METHODS = {"KO": "KO", "PA POENG": "Poeng", "SUBMISSION": "Submission"}
 
 
@@ -127,12 +127,12 @@ def parse_popup(text: str, known: list[str]) -> dict | None:
     out = {"result": result, "opponent": None, "method": None, "rating": None,
            "rating_before": None, "rating_after": None, "amount": None, "stake": None}
 
-    # motstander: overskriften "HELLFIRE123 MOT NAVN" eller linja "HellFire123 deg Navn"
+    # motstander: overskriften "SPILLER MOT NAVN" eller linja "Spiller deg Navn" (SPILLER = deg selv)
     head = lines[:res_i]
     pl = PLAYER.upper()
     candidates = []
     for l in head:
-        if pl in l.upper().replace(" ", ""):
+        if pl and pl in l.upper().replace(" ", ""):
             after = re.split(re.escape(PLAYER), l, flags=re.I)[-1]
             after = re.sub(r"^\W*(mot|mor|m0t|deg)\b", "", after.strip(), flags=re.I)
             after = re.sub(r"^\W*(deg)\b", "", after.strip(), flags=re.I)

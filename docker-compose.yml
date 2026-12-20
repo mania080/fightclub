@@ -9,7 +9,5 @@ services:
       - ./data:/data
     environment:
       - FC_TZ=Europe/Oslo
-      - FC_SEED=1
-      - FC_PLAYER=HellFire123
       # Sett et passord hvis siden skal nås utenfor hjemmenettet (brukernavn kan være hva som helst):
       - FC_PASSWORD=

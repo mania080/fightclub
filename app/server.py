@@ -42,7 +42,7 @@ def setup():
         ts TEXT NOT NULL, opponent TEXT NOT NULL, result TEXT NOT NULL,
         method TEXT, rating INTEGER, stake INTEGER, role TEXT DEFAULT 'Angrep',
         rating_after INTEGER, source TEXT, batch TEXT, created_at TEXT)""")
-    # Startdata (HellFire123s gamle kamper) bare når FC_SEED=1 er satt, så nye installasjoner starter tomme
+    # Startdata fra seed.csv bare når FC_SEED=1 er satt og filen finnes, så nye installasjoner starter tomme
     if os.environ.get("FC_SEED") == "1" and db.execute("SELECT COUNT(*) FROM fights").fetchone()[0] == 0:
         seed = os.path.join(HERE, "seed.csv")
         if os.path.exists(seed):

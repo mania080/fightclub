@@ -2084,7 +2084,7 @@ $('gm').addEventListener('click', async e => {
     setTimeout(gmRefresh, 3000);
   } catch (err) { alert(err.message); }
 });
-// Live: homeserv sier fra med en gang noe er endret (ny kamp fra spillet, synkstatus)
+// Live: serveren sier fra med en gang noe er endret (ny kamp fra spillet, synkstatus)
 const sig = s => JSON.stringify({...s, now: null, gm: {...(s.gm || {}), next_in: null}});
 async function gmRefresh() {
   if (document.activeElement?.id === 'gmCurl') return;
@@ -2098,7 +2098,7 @@ function startLive() {
   live.addEventListener('open', gmRefresh);  // hent det vi kan ha gått glipp av ved ny tilkobling
 }
 startLive();
-// Reserve: er live-tilkoblingen nede, spør homeserv hvert 3. sekund
+// Reserve: er live-tilkoblingen nede, spør serveren hvert 3. sekund
 setInterval(() => { if (!document.hidden && (!live || live.readyState !== 1)) gmRefresh(); }, 3000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) gmRefresh(); });
 </script>

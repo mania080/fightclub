@@ -1,14 +1,11 @@
 # Fight club
 
-Et privat statistikkverktøy for Fight club i Gambino Mafia, laget av og for én spiller. Det henter kamper, rating og annen informasjon om kontoen fra spillet med spillerens egen innlogging. Alt vises på et dashbord som kjører hos spilleren selv.
+Statistikk for Fight club i Gambino Mafia. Appen kobles til din egen konto og henter kamper, rating og annen informasjon om kontoen fra spillet. Alt vises på et dashbord i nettleseren.
 
-**Til utviklerne av Gambino Mafia:** første del av denne filen er skrevet til dere. Den forklarer:
+Hver spiller kjører sin egen kopi, på sin egen PC eller server, med sin egen innlogging. Det er ingen felles tjeneste, og ingenting sendes noe annet sted enn til gambinomafia.no.
 
-- nøyaktig hva appen sender til gambinomafia.no, og hvor ofte
-- hva appen aldri gjør
-- hva som gikk galt 19.12.2026, og hva som er endret siden
-
-Oppsett for spillere står til slutt.
+- **For spillere:** se [Installere og bruke appen](#for-spillere-installere-og-bruke-appen).
+- **For utviklerne av Gambino Mafia:** første del forklarer nøyaktig hva appen sender til spillet, hvor ofte, og hva den aldri gjør.
 
 ---
 
@@ -16,30 +13,13 @@ Oppsett for spillere står til slutt.
 
 - **Appen leser bare.** Den gjør ingen handlinger i spillet: ingen kamper, trening, kriminalitet, kjøp, bud, reiser, drap, detektivsøk eller talentvalg. Spilleren gjør alt selv, i spillet.
 - **Appen bruker spillerens egen innlogging.** Spilleren kopierer ett kall fra nettleseren («Copy as cURL»). Appen bruker cookie, CSRF-token, User-Agent og Referer fra det kallet.
-- **Appen kjører hos spilleren.** Den kjører på spillerens egen hjemmeserver. Trafikken går derfra rett til gambinomafia.no. Innloggingen og dataene lagres bare der, og sendes ingen andre steder.
+- **Appen kjører hos spilleren.** Trafikken går fra spillerens egen maskin rett til gambinomafia.no. Innloggingen og dataene lagres bare der, og sendes ingen andre steder.
 - **Trafikken har en fast grense.** Hele appen deler én kvote: minst 10 sekunder mellom to forespørsler, og høyst 20 forespørsler per 10 minutter. Det meste hentes bare mens spilleren har dashbordet åpent.
 - **Appen stopper ved antibot.** Ved første tegn på antibot slutter appen helt å sende noe til spillet. Den varsler spilleren tydelig og starter aldri igjen av seg selv.
 
-## Hva som skjedde 19.12.2026
+## Tempoet før og nå
 
-Kl. 21:30 svarte spillet med antibot-siden på forespørslene fra appen. Appen kjente ikke igjen siden, og fortsatte som før:
-
-- Den hentet Min side hvert 15.–30. sekund.
-- Den hentet Fight club-siden hvert 2. minutt, for å se om spilleren satt inne.
-- Den hentet Fight club-status omtrent hvert 12. sekund, fordi trening var klar.
-
-Kl. 21:35:48 svarte Fight club-API-et med `ANTIBOT`. Da stoppet bare hentingen av Fight club-status. Min side og sjekken av om spilleren satt inne fortsatte, helt til appen ble stoppet for hånd kl. 21:37.
-
-Spilleren fikk ikke noe varsel, bare en statustekst på dashbordet, og løste derfor ikke sjekken i tide. Kontoen ble bannet.
-
-Det var appen som utløste antibot-sjekken. To ting var feil:
-
-1. Den spurte spillet altfor ofte.
-2. Antibot-sjekken gjaldt bare én av delene som henter fra spillet.
-
-Begge deler ble rettet samme kveld (se under).
-
-## Hva som er endret
+Tempoet ble satt kraftig ned 19.12.2026, samtidig som antibot-vakten ble lagt til.
 
 | | Før 19.12.2026 | Nå |
 |---|---|---|
@@ -67,7 +47,7 @@ Hver eneste forespørsel går gjennom samme funksjon (`_http` i `app/gm_sync.py`
 |---|---|---|---|
 | Fight club-status: rating, siste kamper, lobby og nedtellinger | `POST /api/fightClub/state` | Hvert 3. min, og hvert 2. min når kamp er klar. Hvert minutt hvis live-strømmen er nede uten at spilleren har slått den av. Også når live-strømmen melder `fightClubUpdate`, eller når pengene endrer seg. Aldri tettere enn hvert 60. s | Omtrent hvert 15. min |
 | Kamphistorikk, 30 kamper per side | `POST /api/fightClub/history` `{page, matchId: 0}` | Bare ved første tilkobling, når spilleren selv ber om full synk, eller når alle de siste kampene var nye (et hull i historikken). Minst 10 s mellom sidene | Som til venstre |
-| Live-strømmen | `GET /sse/LiveStream?ts=…&tabId=homeserv-xxxxxxxx` | Én tilkobling som står åpen. Lukkes rundt 2 min etter at dashbordet lukkes, og med en gang spilleren trykker «Stopp live». Etter et brudd venter appen omtrent 2–60 s før den kobler til igjen, og hver tilkobling teller i kvoten | Ingen |
+| Live-strømmen | `GET /sse/LiveStream?ts=…&tabId=fightclub-xxxxxxxx` | Én tilkobling som står åpen. Lukkes rundt 2 min etter at dashbordet lukkes, og med en gang spilleren trykker «Stopp live». Etter et brudd venter appen omtrent 2–60 s før den kobler til igjen, og hver tilkobling teller i kvoten | Ingen |
 | Min side: nedtellinger, menytellere, profil og achievements | `GET /?side=my_page` | Én gang etter oppstart, og så hvert 3. min mens live-strømmen er på. Også når en handling går fra klar til brukt, når spilleren blir sperret inne eller slipper ut, og når pengene på hånden går ned. Aldri tettere enn hvert 30. s | Ingen |
 | FAQ og Wanted, for å vise kravene til achievements | `GET /?side=faq`, `GET /?side=wanted` | Høyst én gang i døgnet | Ingen |
 | Firma, lotto | `GET /?side=firma`, `/?side=lotto` | Hvert 30. min, og like etter firmautbetaling eller lottotrekning | Ingen |
@@ -129,7 +109,7 @@ Knappen «Synk nå» virker ikke så lenge antibot-stoppen gjelder. Appen prøve
 
 - Appen sender `Cookie`, `User-Agent`, `X-CSRF-Token`, `Referer` og `Accept-Language` fra kallet spilleren kopierte. Forespørslene ser derfor ut som de kommer fra spillerens nettleser. Mangler User-Agent i cURL-en, brukes en vanlig Firefox-streng.
 - Selve forespørslene sendes med Pythons `urllib`, med `Accept-Encoding: gzip, deflate`.
-- Live-strømmen har en egen fane-id som begynner på `homeserv-`. Den kan brukes til å skille appens strøm fra spillerens egne faner.
+- Live-strømmen har en egen fane-id som begynner på `fightclub-` (i noen eldre installasjoner `homeserv-`). Den kan brukes til å skille appens strøm fra spillerens egne faner.
 - Ventetidene varierer litt tilfeldig, for eksempel mellom 0,85 og 1,25 ganger intervallet, så hentingene ikke skjer på samme sekund.
 
 ## Det appen aldri gjør
@@ -165,6 +145,12 @@ Hvis dere har et tydeligere signal for antibot, for eksempel en egen statuskode 
 
 Alt kjører på din egen maskin. Ingenting sendes noe annet sted enn til gambinomafia.no.
 
+## Før du begynner
+
+Appen bruker innloggingen din og spør spillet av seg selv, men gjør aldri noe i spillet for deg. Spillets regler gjelder fortsatt, også §20 om bot.
+
+Spør spillet om antibot-sjekk, stopper appen all henting med en gang og varsler deg. Sjekken må du likevel løse selv, i spillet, med en gang. Bruk appen på egen risiko.
+
 ## Oppsett, steg for steg
 
 Gjør de fire stegene i rekkefølge. Det tar 5–10 minutter første gang.
@@ -174,7 +160,7 @@ Gjør de fire stegene i rekkefølge. Det tar 5–10 minutter første gang.
 Velg én av måtene.
 
 **A. Som ZIP-fil (enklest)**
-1. Gå til repoet på GitHub og logg inn. Repoet er privat, så du må ha fått tilgang.
+1. Gå til <https://github.com/mania080/gambino-fightclub>. Du trenger ikke å logge inn.
 2. Trykk den grønne knappen **Code** og velg **Download ZIP**.
 3. Pakk ut ZIP-filen der du vil ha programmet, for eksempel i Dokumenter. Windows: høyreklikk og velg **Pakk ut alle**. macOS og Linux: dobbeltklikk.
 
@@ -182,7 +168,7 @@ Velg én av måtene.
 1. Installer Git fra <https://git-scm.com/downloads> hvis du ikke har det.
 2. Åpne et terminalvindu og kjør:
    ```
-   git clone https://github.com/mania080/fightclub.git
+   git clone https://github.com/mania080/gambino-fightclub.git
    ```
 
 ### Steg 2: Installer Python
@@ -297,8 +283,6 @@ docker compose up -d --build
 | Variabel | Standard | Hva den gjør |
 |---|---|---|
 | `FC_PASSWORD` | tom | Passord for siden (bruk det hvis den skal nås utenfra) |
-| `FC_PLAYER` | `HellFire123` | Spillernavnet ditt i Fight club |
-| `FC_SEED` | av | `1` legger inn HellFire123s gamle kamper når databasen er tom |
 | `FC_TZ` | `Europe/Oslo` | Tidssone |
 | `GM_INTERVAL` | `60` | Sekunder mellom henting av Fight club-status når dashbordet er åpent og live-strømmen er nede (med live: 3 ganger så lenge). Grensen på 20 forespørsler per 10 min gjelder uansett |
 | `GM_INTERVAL_IDLE` | `900` | Sekunder mellom henting av Fight club-status når dashbordet er lukket |
