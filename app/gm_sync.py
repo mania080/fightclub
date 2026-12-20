@@ -324,6 +324,7 @@ class GmSync:
         first = self.antibot is None
         self.antibot = {"at": time.time(), "why": why, "path": path}
         self.stopped = ANTIBOT_MSG
+        self._sse_close()   # lukk en åpen live-strøm med en gang, ikke først ved neste hjerteslag
         for t in (self._mypage_timer, self._narko_timer, self._fight_timer):
             if t:
                 t.cancel()
