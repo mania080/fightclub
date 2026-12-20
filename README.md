@@ -37,7 +37,7 @@ Det var appen som utløste antibot-sjekken. To ting var feil:
 1. Den spurte spillet altfor ofte.
 2. Antibot-sjekken gjaldt bare én av delene som henter fra spillet.
 
-Begge deler ble rettet samme kveld (se under). Per 20.12.2026 har appen ikke sendt noe til spillet siden. Antibot-stoppen fra 19.12 gjelder fortsatt, og den oppheves bare når spilleren selv har løst sjekken og trykker på knappen for det.
+Begge deler ble rettet samme kveld (se under).
 
 ## Hva som er endret
 
@@ -82,7 +82,7 @@ Hver eneste forespørsel går gjennom samme funksjon (`_http` i `app/gm_sync.py`
 | Auksjoner | `POST /api/auction/getAuctions` | Én gang etter oppstart. Ellers bare når det kan være aktive auksjoner (ifølge menytelleren, eller fordi appen vet om en som ikke er ferdig): hvert 5. min, og hvert 60. s de siste 30 min av en auksjon spilleren er med i | Hvert 30. min, og hvert 10. min de siste 30 min av en auksjon spilleren er med i |
 | Nytt CSRF-token | `GET` på Fight club-siden | Bare når et API-kall svarer med HTTP 419, og da én gang | Som til venstre |
 
-**Til sammen** blir det omtrent 8–12 forespørsler per 10 minutter med dashbordet åpent. Det er et anslag ut fra intervallene. Grensen på 20 per 10 minutter gjelder uansett.
+**Til sammen** blir det omtrent 8–12 forespørsler per 10 minutter med dashbordet åpent. Det er et anslag ut fra intervallene. Rett etter oppstart henter appen alle sidene for første gang, så de første minuttene når den grensen på 20 per 10 minutter. Grensen gjelder uansett, og det som ikke får plass, venter.
 
 Med dashbordet lukket henter appen Fight club-status omtrent hvert 15. minutt. I tillegg henter den auksjonene hvis det kan være aktive auksjoner.
 
